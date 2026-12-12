@@ -1,0 +1,454 @@
+// Say Ahh - servidor do protótipo.
+// As chaves ficam no arquivo .env (fora do GitHub) e nunca vão para o navegador:
+//   GEMINI_API_KEY    -> só escreve texto (as falas da família e as correções do tutor)
+//   DEEPGRAM_API_KEY  -> só gera a voz (áudio)
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { transcript as buildTranscript, buildClinicPrompt, normalizeClinicTurn, lastFamilySpeaker, canNarrate, retryIfEmpty } from './lib/clinic.js';
+import { createPexels, cleanQuery } from './lib/pexels.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 3000;
+const API_KEY = process.env.GEMINI_API_KEY;
+const isPlaceholder = (v) => !v || v.startsWith('cole_sua_chave');
+
+if (isPlaceholder(API_KEY)) {
+  console.error('Falta a chave. Crie o arquivo .env com GEMINI_API_KEY=... (veja .env.example).');
+  process.exit(1);
+}
+
+const DG_KEY = process.env.DEEPGRAM_API_KEY;
+const DG_URL = process.env.DEEPGRAM_URL || 'https://api.deepgram.com'; // trocável só para testes
+const DG_ON = !isPlaceholder(DG_KEY);
+
+// Pexels (fotos da consulta): opcional. Sem a chave tudo funciona, só sem fotos.
+const PEXELS_KEY = process.env.PEXELS_API_KEY;
+const PEXELS_URL = process.env.PEXELS_URL;   // trocável só para testes
+const IMAGE_DIR = process.env.IMAGE_CACHE_DIR || join(__dirname, 'cache', 'images');
+const pexels = createPexels({
+  key: isPlaceholder(PEXELS_KEY) ? '' : PEXELS_KEY,
+  baseUrl: PEXELS_URL || undefined,
+  imageHost: PEXELS_URL ? new URL(PEXELS_URL).hostname : undefined,   // nos testes a "imagem" vem do servidor falso
+  cacheDir: IMAGE_DIR,
+});
+const NUDGE_SECONDS = Number(process.env.NUDGE_SECONDS) > 0 ? Number(process.env.NUDGE_SECONDS) : 25;
+
+const ai = new GoogleGenAI({ apiKey: API_KEY });
+
+// Modelos de texto que o usuário pode escolher nas configurações. Só estes são aceitos.
+const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
+// Padrão pela velocidade: o modelo leve responde em ~1,5 s (o 3.8-flash leva vários segundos).
+const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
+
+// Personagens.
+//  voice: modelo de voz do Deepgram (Aura-2). O sotaque vem da própria voz.
+//  rate:  velocidade de reprodução no navegador. Acima de 1 a voz fica mais aguda e um pouco mais rápida
+//         (usado na Lily, para soar mais jovem: o Deepgram não tem voz de criança).
+const CHARACTERS = {
+  emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', rate: 1, personality: 'Warm, organized mom in her 40s, asks about everyone\'s day.' },
+  mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', rate: 1, personality: 'Calm, friendly dad in his 40s, likes to give advice and jokes about work.' },
+  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', rate: 1.05, personality: 'Playful teenage son, 15, casual and funny, likes games.' },
+  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', rate: 1.18, personality: 'Cheerful 10-year-old daughter, curious, loves drawing and animals.' },
+};
+// Voz do tutor (só áudio: ele não entra na conversa da família).
+const TUTOR_VOICE = { voice: 'aura-2-asteria-en', rate: 1 };
+// Voz do narrador da consulta ("* Lily opens her mouth *"): diferente de todos os personagens e do tutor.
+const NARRATOR_VOICE = { voice: 'aura-2-orion-en', rate: 1 };
+
+const ROLE_LABEL = { 'mãe': 'Mãe', pai: 'Pai', filho: 'Filho', filha: 'Filha' };
+
+// Composições de família: pais primeiro, filhos depois.
+const FAMILIES = [
+  ['mae-pai-filho', ['emma', 'mark', 'alex']],
+  ['mae-pai-filho-filha', ['emma', 'mark', 'alex', 'lily']],
+  ['mae-filho-filha', ['emma', 'alex', 'lily']],
+  ['pai-filha', ['mark', 'lily']],
+  ['pai-filho', ['mark', 'alex']],
+  ['mae-filho', ['emma', 'alex']],
+];
+
+// PRESETS: famílias (várias pessoas) e conversas individuais ("solo-emma", etc.).
+const PRESETS = {};
+for (const [id, members] of FAMILIES) {
+  PRESETS[id] = { id, kind: 'family', label: members.map((m) => ROLE_LABEL[CHARACTERS[m].role]).join(' + '), members };
+}
+for (const id of Object.keys(CHARACTERS)) {
+  PRESETS[`solo-${id}`] = { id: `solo-${id}`, kind: 'person', label: CHARACTERS[id].name, members: [id] };
+}
+
+const transcript = (history) => buildTranscript(history, CHARACTERS);
+
+// ---------- Gemini: texto ----------
+const LOW_THINKING = { thinkingLevel: ThinkingLevel.LOW }; // os modelos Gemini 3 "pensam" no máximo por padrão: lento demais
+
+// Diretor: escolhe quem fala a seguir e escreve a fala.
+async function pickNextLine(familyIds, history, model) {
+  const lastSpeaker = history.length ? history[history.length - 1].speaker : null;
+  const cast = familyIds
+    .map((id) => `- ${id}: ${CHARACTERS[id].name}, ${CHARACTERS[id].role}. ${CHARACTERS[id].personality}`)
+    .join('\n');
+  const solo = familyIds.length === 1;
+
+  const system = (solo
+    ? [
+        'You are chatting one-on-one, in English, with a friend (the "Guest") who is practicing English.',
+        'You are:',
+        cast,
+        'Rules:',
+        '- Write ONE short line (max 20 words) in simple, natural English.',
+        '- Greet only at the very start. Afterwards, react to what the Guest said and keep the topic going.',
+        '- Often finish with a simple question so the Guest can answer.',
+        `- Return only JSON: {"speaker": "${familyIds[0]}", "line": "<the line>"}`,
+      ]
+    : [
+        'You write a family conversation at home, in English, for an English learner.',
+        'The family is the HOST. The "Guest" is a friend of the family who is visiting and is practicing English.',
+        'Family members never speak as the Guest, and never thank the Guest for "having" them: they are at their own home.',
+        'Cast (the family):',
+        cast,
+        'Rules:',
+        '- Write ONE short line (max 20 words) in simple, natural English.',
+        '- The greeting happens only at the start. Never greet or say "welcome" again after the conversation has begun.',
+        '- Continue the current topic naturally; react to what the last speaker said. Do not restart the conversation.',
+        '- Do not let the same character speak twice in a row.',
+        '- Sometimes ask the Guest a simple question about their own day or opinion.',
+        '- Return only JSON: {"speaker": "<id from the cast>", "line": "<the line>"}',
+      ]
+  ).join('\n');
+
+  // Só as últimas falas: mais rápido e o diretor não se perde.
+  const recent = history.slice(-16);
+  const contents = recent.length
+    ? `Conversation so far (latest last):\n${transcript(recent)}\n\nWho speaks next and what do they say?`
+    : 'The conversation is starting. Who speaks first and what do they say?';
+
+  const response = await ai.models.generateContent({
+    model,
+    contents,
+    config: { systemInstruction: system, responseMimeType: 'application/json', thinkingConfig: LOW_THINKING },
+  });
+
+  const data = JSON.parse(response.text);
+  let speaker = familyIds.includes(data.speaker) ? data.speaker : familyIds[0];
+  if (speaker === lastSpeaker && familyIds.length > 1) {
+    speaker = familyIds.find((id) => id !== lastSpeaker);
+  }
+  return { speaker, line: String(data.line).trim() };
+}
+
+// Diretor do cenário "consulta": a família responde à Dra.; devolve também narração, busca de foto e fim de rodada.
+async function pickClinicLine(members, history, { topic, nudge, withImages, shownImages }, model) {
+  const lastSpeaker = lastFamilySpeaker(history, members);
+  const allowNarration = canNarrate(history, members);   // a narração é rara: regra no código, não só no prompt
+  const { system, contents } = buildClinicPrompt({
+    members, characters: CHARACTERS, history, topic, nudge, withImages, allowNarration, shownImages,
+  });
+  return retryIfEmpty(async () => {
+    const response = await ai.models.generateContent({
+      model,
+      contents,
+      config: { systemInstruction: system, responseMimeType: 'application/json', thinkingConfig: LOW_THINKING },
+    });
+    let raw;
+    try { raw = JSON.parse(response.text); } catch { raw = null; }
+    return normalizeClinicTurn(raw, { members, lastSpeaker, withImages, nudge, allowNarration, shownImages });
+  });
+}
+
+// Tutor: corrige UMA mensagem da Dra. Patrícia (gramática e vocabulário).
+// Ele NÃO julga pronúncia: um teste mostrou que a IA escutando o áudio inventa dicas. O sinal de
+// pronúncia que o app mostra vem do Deepgram (confiança por palavra), não do tutor.
+const TUTOR_SYSTEM = [
+  'You are a kind English tutor for a Brazilian Portuguese speaker (a dentist named Patrícia) who is practicing conversation with a friendly family.',
+  'You review ONE message she just typed or said.',
+  'Rules:',
+  '- Be encouraging and brief. Never nitpick: ignore capitalization, punctuation and small slips that do not matter in a conversation.',
+  '- "corrected": the natural way to say it in English, same meaning and simple level. If there is nothing worth fixing, set "ok": true and "corrected": "".',
+  '- "tip": ONE short tip in Brazilian Portuguese about the main grammar or vocabulary fix (max 20 words). Empty when ok.',
+  '- If the message was SPOKEN, its text comes from speech recognition, which can mishear words. The recognizer was unsure about the words listed under "Unsure words". Never treat those words as her grammar mistakes.',
+  '- If an unsure word was probably a similar-sounding word that fits the context better (for example "with" instead of "wait"), say so in "tip" in Brazilian Portuguese: the recognizer understood X, maybe she meant Y, so try saying it more clearly. Never claim anything else about how she pronounced it.',
+  '- Return only JSON: {"ok": boolean, "corrected": string, "tip": string}',
+].join('\n');
+
+async function tutorReview({ text, spoken, unclear, familyLine }, model) {
+  const lines = [
+    `Her message: "${text}"`,
+    `How she gave it: ${spoken ? 'spoken (text from speech recognition)' : 'typed'}`,
+  ];
+  if (spoken && unclear.length) lines.push(`Unsure words: ${unclear.join(', ')}`);
+  if (familyLine) lines.push(`The family had just said: "${familyLine}"`);
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: lines.join('\n'),
+    config: { systemInstruction: TUTOR_SYSTEM, responseMimeType: 'application/json', thinkingConfig: LOW_THINKING },
+  });
+  const d = JSON.parse(response.text);
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  const corrected = str(d.corrected);
+  const tip = str(d.tip);
+  // "ok" só quando não há nada a mostrar: a tela usa isso para decidir se exibe o cartão do tutor.
+  return { ok: !corrected && !tip, corrected, tip };
+}
+
+// ---------- Deepgram: voz ----------
+class VoiceError extends Error {
+  constructor(status, detail) {
+    super(`Deepgram HTTP ${status}: ${detail}`);
+    this.status = status;
+  }
+}
+
+// Devolve o áudio (WAV 24 kHz, mono) em base64.
+// mip_opt_out=true: pede ao Deepgram para NÃO usar os textos enviados para treinar os modelos deles.
+async function speakDeepgram(text, voice) {
+  const params = new URLSearchParams({ model: voice, encoding: 'linear16', container: 'wav', sample_rate: '24000', mip_opt_out: 'true' });
+  const res = await fetch(`${DG_URL}/v1/speak?${params}`, {
+    method: 'POST',
+    headers: { Authorization: `Token ${DG_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new VoiceError(res.status, (await res.text()).slice(0, 200));
+  return Buffer.from(await res.arrayBuffer()).toString('base64');
+}
+
+// Transcreve o áudio da usuária (Nova-3). Devolve o texto e as palavras em que o Deepgram teve dúvida.
+// A confiança por palavra é um sinal MEDIDO de que a palavra soou pouco clara. Não é uma nota de pronúncia:
+// ruído ou sotaque também baixam a confiança.
+const CONF_LOW = 0.8;   // abaixo disto a palavra é marcada como "pouco clara"
+async function transcribeDeepgram(audio, contentType) {
+  const params = new URLSearchParams({ model: 'nova-3', language: 'en', smart_format: 'true', mip_opt_out: 'true' });
+  const res = await fetch(`${DG_URL}/v1/listen?${params}`, {
+    method: 'POST',
+    headers: { Authorization: `Token ${DG_KEY}`, 'Content-Type': contentType },
+    body: audio,
+  });
+  if (!res.ok) throw new VoiceError(res.status, (await res.text()).slice(0, 200));
+  const data = await res.json();
+  const alt = data.results?.channels?.[0]?.alternatives?.[0] || {};
+  const unclear = (alt.words || [])
+    .filter((w) => w.confidence < CONF_LOW && String(w.word).length >= 3)
+    .sort((a, b) => a.confidence - b.confidence)
+    .slice(0, 3)
+    .map((w) => ({ word: String(w.word).toLowerCase(), confidence: Math.round(w.confidence * 100) / 100 }));
+  return { text: String(alt.transcript || '').trim(), unclear };
+}
+
+// ---------- erros de uso (cota) e novas tentativas ----------
+const errText = (err) => String(err?.message || err);
+const isQuota = (err) => !(err instanceof VoiceError) && /429|RESOURCE_EXHAUSTED|quota/i.test(errText(err));
+const isDailyQuota = (err) => /per day|PerDay/i.test(errText(err));
+
+// Tenta de novo quando o serviço está sobrecarregado (503) ou com limite por minuto (429).
+// Limite do DIA (Gemini) não adianta repetir: passa direto.
+async function withRetry(fn, attempts = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const msg = errText(err);
+      const busy = err instanceof VoiceError
+        ? [429, 502, 503].includes(err.status)
+        : msg.includes('503') || msg.includes('UNAVAILABLE') || (isQuota(err) && !isDailyQuota(err));
+      if (!busy || i >= attempts) throw err;
+      await new Promise((r) => setTimeout(r, 1500 * i));
+    }
+  }
+}
+
+// Se o modelo escolhido esgotou a cota, usa o próximo da lista.
+async function withModelFallback(chosen, all, fn) {
+  const order = [chosen, ...all.filter((m) => m !== chosen)];
+  let lastErr;
+  for (const model of order) {
+    try {
+      return await withRetry(() => fn(model));
+    } catch (err) {
+      lastErr = err;
+      if (!isQuota(err)) throw err;
+      console.warn(`Cota esgotada em ${model}; tentando o próximo modelo.`);
+    }
+  }
+  throw lastErr;
+}
+
+function pickModel(requested, allowed, fallback) {
+  return allowed.includes(requested) ? requested : fallback;
+}
+
+const MAX_BODY = 8 * 1024 * 1024; // 8 MB (o áudio do microfone vai aqui)
+async function readRaw(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw Object.assign(new Error('Corpo grande demais'), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+async function readBody(req) {
+  return JSON.parse((await readRaw(req)).toString('utf8') || '{}');
+}
+
+// ---------- rotas ----------
+// POST /api/line: devolve só a próxima fala (texto), para o áudio começar rápido.
+async function handleLine(req, res) {
+  const { family = 'mae-pai-filho', history = [], textModel, scenario, topic, nudge, shownImages } = await readBody(req);
+  const preset = PRESETS[family];
+  if (!preset) return sendJson(res, 400, { error: 'Composição desconhecida.' });
+
+  const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
+
+  if (scenario === 'clinic') {
+    if (preset.kind !== 'family') return sendJson(res, 400, { error: 'A consulta só existe para famílias.' });
+    // Buscas de foto que a tela já mostrou (só as últimas, limpas): a IA não repete o assunto.
+    const shown = (Array.isArray(shownImages) ? shownImages : []).slice(-6).map(cleanQuery).filter(Boolean);
+    const opts = { topic: String(topic || '').slice(0, 200), nudge: nudge === true, withImages: pexels.enabled, shownImages: shown };
+    const turn = await withModelFallback(chosen, TEXT_MODELS, (m) => pickClinicLine(preset.members, history, opts, m));
+    return sendJson(res, 200, { ...turn, name: CHARACTERS[turn.speaker].name });
+  }
+
+  const { speaker, line } = await withModelFallback(chosen, TEXT_MODELS, (m) => pickNextLine(preset.members, history, m));
+  sendJson(res, 200, { speaker, name: CHARACTERS[speaker].name, line });
+}
+
+// POST /api/speak: gera o áudio de uma fala com a voz do personagem (ou do tutor).
+async function handleSpeak(req, res) {
+  const { speaker, text } = await readBody(req);
+  const who = speaker === 'tutor' ? TUTOR_VOICE : speaker === 'narrator' ? NARRATOR_VOICE : CHARACTERS[speaker];
+  if (!who) return sendJson(res, 400, { error: 'Personagem desconhecido.' });
+  const clean = String(text || '').trim().slice(0, 1000);
+  if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
+  if (!DG_ON) {
+    return sendJson(res, 503, { error: 'Falta a chave da voz. Coloque DEEPGRAM_API_KEY no arquivo .env e reinicie.' });
+  }
+  const audio = await withRetry(() => speakDeepgram(clean, who.voice));
+  sendJson(res, 200, { audio });
+}
+
+// POST /api/transcribe: o corpo é o áudio gravado no navegador (webm, mp4, wav...). Devolve o texto.
+async function handleTranscribe(req, res) {
+  if (!DG_ON) return sendJson(res, 503, { error: 'Falta a chave do Deepgram. Coloque DEEPGRAM_API_KEY no arquivo .env e reinicie.' });
+  const audio = await readRaw(req);
+  if (audio.length < 800) return sendJson(res, 200, { text: '', unclear: [] });   // gravação vazia
+  const type = String(req.headers['content-type'] || '');
+  const contentType = /^(audio|video)\//.test(type) ? type : 'audio/webm';
+  sendJson(res, 200, await withRetry(() => transcribeDeepgram(audio, contentType)));
+}
+
+// POST /api/tutor: corrige a mensagem da usuária (gramática e vocabulário).
+async function handleTutor(req, res) {
+  const { text, spoken, unclear, familyLine, textModel } = await readBody(req);
+  const clean = String(text || '').trim().slice(0, 500);
+  if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
+  const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
+  const feedback = await withModelFallback(chosen, TEXT_MODELS, (m) => tutorReview({
+    text: clean,
+    spoken: Boolean(spoken),
+    unclear: Array.isArray(unclear) ? unclear.slice(0, 3).map((w) => String(w).slice(0, 30)) : [],
+    familyLine: String(familyLine || '').slice(0, 300),
+  }, m));
+  sendJson(res, 200, feedback);
+}
+
+// GET /api/image?q=...: acha uma foto para a busca (já guardada no cache). Falha = {image: null}, nunca erro.
+async function handleImage(req, res) {
+  const q = cleanQuery(new URL(req.url, 'http://localhost').searchParams.get('q'));
+  if (!q) return sendJson(res, 400, { error: 'Busca vazia.' });
+  const photo = await pexels.findPhoto(q);
+  sendJson(res, 200, {
+    image: photo
+      ? { url: `/img/${photo.id}.jpg`, alt: photo.alt, photographer: photo.photographer, photographerUrl: photo.photographerUrl, pageUrl: photo.pageUrl }
+      : null,
+  });
+}
+
+// GET /img/<id>.jpg: só arquivos numéricos da pasta de cache.
+async function handleImageFile(req, res) {
+  const m = /^\/img\/(\d+)\.jpg$/.exec(req.url.split('?')[0]);
+  let data = null;
+  if (m) { try { data = await readFile(join(IMAGE_DIR, `${m[1]}.jpg`)); } catch { data = null; } }
+  if (!data) return res.writeHead(404).end('Não encontrado');
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+  res.end(data);
+}
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+}
+
+// Mensagem em português para o erro que chegou ao fim (aparece no chat).
+function friendlyError(err) {
+  if (err instanceof VoiceError) {
+    if (err.status === 401 || err.status === 403) return [502, 'O Deepgram recusou a chave. Confira DEEPGRAM_API_KEY no arquivo .env.'];
+    if (err.status === 402) return [402, 'O crédito do Deepgram acabou. Veja o saldo no painel do Deepgram.'];
+    if (err.status === 429) return [429, 'O Deepgram está com muitos pedidos ao mesmo tempo. Tente de novo em instantes.'];
+    return [502, 'Não consegui usar o Deepgram (voz ou microfone). Veja o terminal.'];
+  }
+  if (err?.status === 413) return [413, 'O áudio ficou grande demais.'];
+  if (isQuota(err)) return [429, 'O limite de uso do Gemini (plano gratuito) acabou por hoje. Tente mais tarde ou ative o faturamento na conta.'];
+  return [500, 'Erro ao falar com o Gemini. Veja o terminal.'];
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+
+const server = http.createServer(async (req, res) => {
+  try {
+    if (req.method === 'POST' && req.url === '/api/line') return await handleLine(req, res);
+    if (req.method === 'POST' && req.url === '/api/speak') return await handleSpeak(req, res);
+    if (req.method === 'POST' && req.url === '/api/transcribe') return await handleTranscribe(req, res);
+    if (req.method === 'POST' && req.url === '/api/tutor') return await handleTutor(req, res);
+    if (req.method === 'GET' && req.url.split('?')[0] === '/api/image') return await handleImage(req, res);
+    if (req.method === 'GET' && req.url.startsWith('/img/')) return await handleImageFile(req, res);
+    if (req.method === 'GET' && req.url === '/api/config') {
+      const publicChars = Object.fromEntries(
+        Object.entries(CHARACTERS).map(([id, c]) => [id, { name: c.name, role: c.role, accent: c.accent, tag: c.tag, rate: c.rate }]),
+      );
+      const all = Object.values(PRESETS);
+      return sendJson(res, 200, {
+        characters: publicChars,
+        tutorRate: TUTOR_VOICE.rate,
+        narratorRate: NARRATOR_VOICE.rate,
+        families: all.filter((p) => p.kind === 'family'),
+        people: all.filter((p) => p.kind === 'person'),
+        textModels: TEXT_MODELS,
+        voiceReady: DG_ON,
+        imagesReady: pexels.enabled,
+        nudgeSeconds: NUDGE_SECONDS,
+        defaults: { textModel: DEFAULT_TEXT_MODEL },
+      });
+    }
+    if (req.method === 'GET') {
+      const path = req.url === '/' ? '/index.html' : req.url.split('?')[0];
+      const publicDir = join(__dirname, 'public');
+      const file = join(publicDir, path);
+      if (!file.startsWith(publicDir)) return res.writeHead(403).end('Proibido');
+      let data;
+      try {
+        data = await readFile(file);
+      } catch (err) {
+        if (err.code === 'ENOENT') return res.writeHead(404).end('Não encontrado');
+        throw err;
+      }
+      res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
+      return res.end(data);
+    }
+    res.writeHead(404).end('Não encontrado');
+  } catch (err) {
+    console.error(errText(err).slice(0, 400));
+    const [status, message] = friendlyError(err);
+    sendJson(res, status, { error: message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`Say Ahh rodando em http://localhost:${PORT}`);
+  console.log(DG_ON
+    ? 'Voz: Deepgram.'
+    : 'Voz desligada: coloque DEEPGRAM_API_KEY no .env (veja .env.example). O texto e o tutor já funcionam.');
+});

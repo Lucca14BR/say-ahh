@@ -1,0 +1,66 @@
+// Regras puras do cenário "Consulta no consultório" (sem DOM, para poder testar no Node).
+// No navegador: carregado como módulo e publicado em window.SayAhhClinic.
+
+export const CLINIC = Object.freeze({ maxNudges: 2, maxTurns: 2, imageGap: 0 });
+
+// ['Mark','Lily'] -> "Mark and Lily"; ['Emma','Mark','Lily'] -> "Emma, Mark and Lily"
+export function joinNames(names) {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] || '');
+}
+
+// Primeira fala do narrador ao entrar: a família chega e espera a Dra.
+export function openingLine(names) {
+  return `* ${joinNames(names)} sit down in the clinic and wait for the doctor. *`;
+}
+
+// Foto só quando a IA pediu uma e já passaram falas suficientes da família desde a última.
+export function shouldShowImage({ wantsImage, linesSinceImage }) {
+  return Boolean(wantsImage) && linesSinceImage >= CLINIC.imageGap;
+}
+
+// A rodada tem até maxTurns falas; para antes se a fala atual foi marcada como a última.
+export function roundContinues({ turnsDone, done }) {
+  return !done && turnsDone < CLINIC.maxTurns;
+}
+
+// A família só cobra se nada está acontecendo e ainda há cobranças sobrando.
+export function canNudge({ paused, audioPlaying, recording, typing, nudgesInRow }) {
+  return !paused && !audioPlaying && !recording && !typing && nudgesInRow < CLINIC.maxNudges;
+}
+
+// Contador da cobrança. arm() (re)agenda; ao vencer, se canFire() for falso adia, senão chama onFire() uma vez.
+// disarm() cancela, inclusive um disparo que já estava a caminho.
+// (Os relógios padrão são funções soltas: no navegador, setTimeout chamado como método de outro objeto dá "Illegal invocation".)
+export function createNudgeTimer({
+  delayMs, canFire, onFire,
+  timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) },
+}) {
+  let id = null;
+  let generation = 0;
+
+  function schedule(myGeneration) {
+    id = timers.set(() => {
+      if (myGeneration !== generation) return;
+      if (!canFire()) return schedule(myGeneration);
+      id = null;
+      onFire();
+    }, delayMs);
+  }
+
+  return {
+    arm() {
+      if (id !== null) timers.clear(id);
+      generation++;
+      schedule(generation);
+    },
+    disarm() {
+      if (id !== null) timers.clear(id);
+      id = null;
+      generation++;
+    },
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.SayAhhClinic = { CLINIC, joinNames, openingLine, shouldShowImage, roundContinues, canNudge, createNudgeTimer };
+}
