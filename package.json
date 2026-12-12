@@ -1,0 +1,14 @@
+{
+  "name": "say-ahh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Treino de conversação em inglês com personagens de voz (protótipo do modo família)",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0"
+  }
+}

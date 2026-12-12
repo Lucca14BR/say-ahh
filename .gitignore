@@ -1,0 +1,33 @@
+# Segredos: NUNCA publicar
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Dependências e builds
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+.next/
+out/
+
+# Áudios e imagens geradas (podem ser recriados pelo app)
+generated/
+audio_cache/
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
+
+# Fotos baixadas do Pexels (o app recria)
+cache/

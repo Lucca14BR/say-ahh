@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>Say Ahh</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      color: #1f2937; background: linear-gradient(135deg, #d9f2ee, #e5e9ff);
+      display: grid; place-items: center;
+    }
+    svg.i { width: 20px; height: 20px; flex-shrink: 0; }
+    button { font: inherit; }
+
+    /* ---------- "celular": moldura só em telas largas ---------- */
+    #phone {
+      --sb: 0px;                       /* altura da barra de status falsa */
+      position: relative; overflow: hidden; background: #eef2f7;
+      width: 100vw; height: 100dvh;
+    }
+    @media (min-width: 560px) {
+      #phone {
+        --sb: 34px;
+        width: 400px; height: min(860px, calc(100vh - 32px));
+        border: 10px solid #0f172a; border-radius: 52px;
+        box-shadow: 0 24px 60px rgba(15,23,42,.35);
+      }
+      .statusbar { display: flex !important; }
+    }
+
+    .statusbar {
+      display: none; position: absolute; top: 0; left: 0; right: 0; height: var(--sb); z-index: 10;
+      align-items: center; justify-content: space-between; padding: 6px 26px 0; color: #fff;
+      font-size: 13px; font-weight: 700; pointer-events: none;
+    }
+    .statusbar .right { display: flex; gap: 5px; align-items: center; }
+    .statusbar svg { width: 16px; height: 16px; }
+    .island { position: absolute; left: 50%; top: 8px; width: 92px; height: 24px; border-radius: 12px; background: #0f172a; transform: translateX(-50%); }
+
+    /* ---------- telas e navegação ---------- */
+    .screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: #eef2f7; transition: transform .28s ease; }
+    #screen-chat { transform: translateX(100%); }
+    #phone.in-chat #screen-chat { transform: translateX(0); }
+    #phone.in-chat #screen-contacts { transform: translateX(-24%); }
+
+    .top {
+      background: linear-gradient(135deg, #0f766e, #14b8a6); color: #fff; position: relative; overflow: hidden;
+      padding: calc(var(--sb) + 12px) 16px 14px; display: flex; align-items: center; gap: 12px; flex-shrink: 0;
+    }
+    .top::after { content: ''; position: absolute; right: -40px; top: -60px; width: 180px; height: 180px; border-radius: 50%; background: rgba(255,255,255,.07); pointer-events: none; }
+    .top > * { position: relative; z-index: 1; }
+    .icon-btn { background: rgba(255,255,255,.18); color: #fff; border: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+    .icon-btn:active { background: rgba(255,255,255,.3); }
+    .back { background: transparent; width: 36px; margin-left: -8px; }
+
+    /* ---------- contatos ---------- */
+    #screen-contacts .top { align-items: flex-start; padding-bottom: 34px; }
+    #screen-contacts h1 { margin: 0; font-size: 25px; font-weight: 800; }
+    #screen-contacts .sub { font-size: 12.5px; color: #ccfbf1; margin-top: 2px; }
+    .grow { flex: 1; min-width: 0; }
+    .search { margin: -22px 16px 0; background: #fff; border-radius: 999px; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; box-shadow: 0 2px 6px rgba(15,23,42,.12); position: relative; z-index: 2; flex-shrink: 0; color: #94a3b8; }
+    .search input { flex: 1; border: none; outline: none; font: inherit; font-size: 14.5px; color: #1f2937; background: transparent; min-width: 0; }
+    .list { flex: 1; overflow-y: auto; padding: 14px 16px 210px; }
+    .section { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: #64748b; margin: 8px 4px 8px; }
+    .card { background: #fff; border-radius: 20px; box-shadow: 0 1.5px 4px rgba(15,23,42,.08); overflow: hidden; margin-bottom: 16px; }
+    .item { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 12px; cursor: pointer; position: relative; border-left: 4px solid transparent; }
+    .item + .item::before { content: ''; position: absolute; top: 0; left: 82px; right: 14px; height: 1px; background: #e2e8f0; }
+    .item.selected { background: #f0fdfa; border-left-color: #14b8a6; }
+    .item:active { background: #f1f5f9; }
+    .item .info { flex: 1; min-width: 0; }
+    .item .t { font-size: 15px; font-weight: 800; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item .s { font-size: 12px; color: #64748b; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tile { position: relative; width: 52px; height: 52px; border-radius: 14px; background: #f1f5f9; flex-shrink: 0; }
+    .tile svg { position: absolute; border-radius: 50%; border: 2px solid #fff; background: #fff; box-sizing: content-box; }
+    .pavatar { width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0; margin: 2px 2px 2px 2px; }
+    .check { width: 26px; height: 26px; border-radius: 50%; background: #0f766e; color: #fff; display: none; place-items: center; flex-shrink: 0; }
+    .check svg { width: 14px; height: 14px; stroke-width: 3; }
+    .item.selected .check { display: grid; }
+    .item.selected .chev { display: none; }
+    .chev { color: #cbd5e1; }
+    .pill { font-size: 11px; font-weight: 800; padding: 4px 11px; border-radius: 999px; flex-shrink: 0; }
+    .empty { text-align: center; color: #94a3b8; font-size: 14px; padding: 30px 10px; display: none; }
+    .cta-wrap { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 16px 22px; background: linear-gradient(to top, #eef2f7 70%, rgba(238,242,247,0)); pointer-events: none; }
+    #cta { pointer-events: auto; width: 100%; height: 54px; border: none; border-radius: 999px; background: linear-gradient(135deg, #0f766e, #14b8a6); color: #fff; font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; box-shadow: 0 6px 16px rgba(15,118,110,.35); }
+    #cta:disabled { opacity: .5; cursor: not-allowed; }
+    #cta svg { width: 22px; height: 22px; }
+
+    /* ---------- conversa ---------- */
+    .group { display: flex; flex-shrink: 0; }
+    .group svg { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; border: 3px solid #fff; background: #fff; margin-left: -12px; box-sizing: content-box; }
+    .group svg:first-child { margin-left: 0; }
+    .titles { flex: 1; min-width: 0; }
+    .titles .name { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .titles .st { font-size: 12px; color: #ccfbf1; margin-top: 1px; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #cbd5e1; flex-shrink: 0; }
+    .dot.on { background: #4ade80; box-shadow: 0 0 0 3px rgba(74,222,128,.3); }
+    #toggle { background: #fff; color: #0f766e; border: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+    #toggle span { display: none; }
+    #toggle.on { background: #dc2626; color: #fff; }
+    #toggle[hidden] { display: none; }
+
+    #chat {
+      flex: 1; overflow-y: auto; padding: 14px 14px 10px; display: flex; flex-direction: column; gap: 10px;
+      background-color: #eaf0f6;
+      background-image: radial-gradient(circle, rgba(15,118,110,.07) 1.2px, transparent 1.4px);
+      background-size: 22px 22px;
+    }
+    .day { align-self: center; font-size: 11.5px; font-weight: 600; color: #64748b; background: #dde4ee; padding: 4px 14px; border-radius: 999px; }
+    .row { display: flex; gap: 8px; align-items: flex-end; animation: pop .22s ease-out; }
+    .row.user { justify-content: flex-end; }
+    @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+    .avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; }
+    .bubble { max-width: 80%; padding: 8px 12px 6px; border-radius: 18px 18px 18px 6px; background: #fff; box-shadow: 0 1.5px 3px rgba(15,23,42,.1); border: 1.6px solid transparent; }
+    .row.user .bubble { border-radius: 18px 18px 6px 18px; background: linear-gradient(135deg, #0f766e, #0d9488); color: #fff; }
+    .name { font-size: 11px; font-weight: 800; margin-bottom: 2px; }
+    .text { font-size: 15.5px; line-height: 1.38; }
+    .meta { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 3px; font-size: 10.5px; color: #94a3b8; }
+    .row.user .meta { color: rgba(255,255,255,.75); }
+    .meta svg { width: 15px; height: 15px; }
+    .meta .tick.read { color: #7dd3fc; }
+    .via { align-self: flex-end; display: flex; gap: 4px; align-items: center; font-size: 10.5px; color: #64748b; margin: -6px 4px 0; }
+    .via svg { width: 12px; height: 12px; }
+
+    .bubble.speaking { border-color: var(--c, #f59e0b); }
+    .wave { display: none; align-items: center; gap: 6px; margin-top: 6px; color: var(--c, #f59e0b); }
+    .speaking .wave { display: flex; }
+    .wave .bars { display: flex; align-items: center; gap: 3px; height: 22px; }
+    .wave .bars i { width: 4px; height: 6px; border-radius: 2px; background: currentColor; animation: bar .9s ease-in-out infinite; }
+    .wave .bars i:nth-child(2) { animation-delay: .1s; } .wave .bars i:nth-child(3) { animation-delay: .2s; }
+    .wave .bars i:nth-child(4) { animation-delay: .3s; } .wave .bars i:nth-child(5) { animation-delay: .4s; }
+    .wave .bars i:nth-child(6) { animation-delay: .5s; } .wave .bars i:nth-child(7) { animation-delay: .6s; }
+    @keyframes bar { 0%, 100% { height: 5px; } 50% { height: 22px; } }
+
+    .typing { display: flex; align-items: center; gap: 10px; color: #64748b; font-size: 12.5px; font-style: italic; animation: pop .22s ease-out; }
+    .typing .dots { background: #fff; border-radius: 18px 18px 18px 6px; padding: 12px 14px; display: flex; gap: 5px; box-shadow: 0 1.5px 3px rgba(15,23,42,.1); }
+    .typing .dots i { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; animation: dot 1.2s infinite; }
+    .typing .dots i:nth-child(2) { animation-delay: .2s; } .typing .dots i:nth-child(3) { animation-delay: .4s; }
+    @keyframes dot { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+    .status { text-align: center; font-size: 13px; color: #b91c1c; background: #fee2e2; padding: 8px 12px; border-radius: 12px; }
+
+    .composer { background: #fff; border-top: 1px solid #e2e8f0; padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
+    #input { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 13px 18px; border-radius: 999px; border: none; background: #f1f5f9; color: #1f2937; outline: none; }
+    #input:focus { box-shadow: 0 0 0 2px #14b8a6; }
+    .round { width: 46px; height: 46px; border-radius: 50%; border: none; display: grid; place-items: center; color: #fff; cursor: pointer; flex-shrink: 0; }
+    .round svg { width: 23px; height: 23px; }
+    #mic { background: linear-gradient(135deg, #0f766e, #14b8a6); }
+    #mic.on { background: #dc2626; animation: ring 1.2s infinite; }
+    #mic:disabled { opacity: .4; cursor: not-allowed; }
+    #send { background: #0f766e; }
+    @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(220,38,38,.45); } 100% { box-shadow: 0 0 0 14px rgba(220,38,38,0); } }
+
+    /* ---------- tutor ao vivo ---------- */
+    .tslot:empty { display: none; }
+    .tutor { align-self: flex-end; max-width: 88%; background: #fff; border-left: 4px solid #f59e0b; border-radius: 14px; padding: 9px 12px 10px; font-size: 13.5px; box-shadow: 0 1.5px 3px rgba(15,23,42,.1); margin-top: -4px; animation: pop .22s ease-out; }
+    .tutor .th { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: .6px; color: #b45309; }
+    .tutor .th svg { width: 16px; height: 16px; }
+    .tutor .better { display: flex; align-items: flex-start; gap: 8px; margin-top: 5px; font-size: 14.5px; font-weight: 600; color: #0f172a; }
+    .tutor .better span { flex: 1; }
+    .tutor .listen { width: 30px; height: 30px; border-radius: 50%; border: none; background: #fef3c7; color: #b45309; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+    .tutor .listen:disabled { opacity: .5; }
+    .tutor .listen svg { width: 16px; height: 16px; }
+    .tutor .tip { color: #475569; margin-top: 4px; line-height: 1.35; }
+    .tutor .pron { margin: 6px 0 0; padding: 0; list-style: none; color: #475569; }
+    .tutor .pron li { margin-top: 3px; line-height: 1.35; }
+    .tutor .pron b { color: #0f172a; }
+    .tutor .approx { font-size: 10.5px; color: #94a3b8; margin-top: 5px; }
+    .tutor-ok { align-self: flex-end; display: flex; align-items: center; gap: 4px; font-size: 11px; color: #15803d; margin: -6px 4px 0; animation: pop .22s ease-out; }
+    .tutor-ok svg { width: 13px; height: 13px; stroke-width: 3; }
+    .unclear { align-self: flex-end; max-width: 90%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; font-size: 11px; color: #64748b; margin: -4px 4px 0; }
+    .unclear .uw { display: inline-flex; align-items: center; gap: 4px; border: none; background: #fef3c7; color: #92400e; font: inherit; font-weight: 700; font-size: 12px; padding: 3px 9px 3px 7px; border-radius: 999px; cursor: pointer; }
+    .unclear .uw svg { width: 13px; height: 13px; }
+    .unclear .uw:disabled { opacity: .5; }
+    .warn { background: #fef3c7; color: #92400e; font-size: 12.5px; line-height: 1.4; padding: 10px 12px; border-radius: 12px; margin-bottom: 12px; }
+
+    /* ---------- consulta no consultório ---------- */
+    #scenarioBox { pointer-events: auto; margin-bottom: 10px; background: #fff; border-radius: 16px; padding: 8px; box-shadow: 0 1.5px 4px rgba(15,23,42,.1); }
+    #scenarioBox[hidden], #topicInput[hidden] { display: none; }
+    .seg { display: flex; gap: 6px; }
+    .seg button { flex: 1; border: none; border-radius: 12px; padding: 9px 6px; font: inherit; font-size: 13px; font-weight: 700; background: #eef2f7; color: #475569; cursor: pointer; }
+    .seg button.on { background: #0f766e; color: #fff; }
+    #topicInput { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; font-size: 13px; padding: 9px 12px; border-radius: 12px; border: 1px solid #cbd5e1; }
+    .narration { flex-shrink: 0; align-self: center; max-width: 90%; text-align: center; font-size: 13px; font-style: italic; color: #64748b; padding: 2px 10px; animation: pop .22s ease-out; }
+    .narration.speaking { color: #0f766e; }
+    .photo { flex-shrink: 0; align-self: flex-start; margin-left: 44px; max-width: 240px; background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 1.5px 3px rgba(15,23,42,.1); animation: pop .22s ease-out; }
+    .photo img { display: block; width: 100%; height: auto; }
+    .photo .cap { font-size: 10.5px; color: #64748b; padding: 5px 9px 6px; }
+    .photo .cap a { color: #0f766e; text-decoration: none; font-weight: 600; }
+
+    /* ---------- configurações ---------- */
+    dialog { border: none; border-radius: 18px; padding: 22px; width: min(380px, 92vw); box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+    dialog::backdrop { background: rgba(15,23,42,.45); }
+    dialog h2 { margin: 0 0 14px; font-size: 18px; }
+    dialog label { display: block; font-size: 14px; font-weight: 600; margin-top: 12px; }
+    dialog select { width: 100%; font: inherit; padding: 9px; margin-top: 4px; border-radius: 10px; border: 1px solid #cbd5e1; }
+    dialog .hint { font-size: 12px; color: #64748b; margin-top: 4px; }
+    dialog label.opt { display: flex; align-items: center; gap: 8px; }
+    dialog label.opt input { width: 18px; height: 18px; accent-color: #0f766e; margin: 0; }
+    dialog .credit { font-size: 12px; color: #64748b; margin: 14px 0 0; }
+    dialog .credit a { color: #0f766e; }
+    dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+    dialog button { padding: 9px 16px; border-radius: 10px; border: none; cursor: pointer; }
+    #saveSettings { background: #0f766e; color: #fff; font-weight: 600; }
+    #cancelSettings { background: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <!-- Ícones Lucide e silhuetas (mesmos dos arquivos em design/) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <clipPath id="c100"><circle cx="50" cy="50" r="50"/></clipPath>
+      <symbol id="i-arrow-left" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></g></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></g></symbol>
+      <symbol id="i-volume-2" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></g></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/><path d="M20.7 3.3 9.34 14.66"/></g></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></g></symbol>
+      <symbol id="i-square" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></g></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></g></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></g></symbol>
+      <symbol id="i-check-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></g></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></g></symbol>
+      <symbol id="i-graduation-cap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></g></symbol>
+      <symbol id="i-wifi" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></g></symbol>
+      <symbol id="i-signal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></g></symbol>
+      <symbol id="i-battery-full" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10v4"/><path d="M14 10v4"/><path d="M22 14v-4"/><path d="M6 10v4"/><rect x="2" y="6" width="16" height="12" rx="2"/></g></symbol>
+
+      <symbol id="av-mom" viewBox="0 0 100 100"><g clip-path="url(#c100)"><rect width="100" height="100" fill="#fde2ee"/><g fill="#be185d"><path d="M29 46C29 24 39 17 50 17s21 7 21 29l2 26c-7-5-39-5-46 0z"/><circle cx="50" cy="42" r="15"/><path d="M14 100c0-25 16-35 36-35s36 10 36 35z"/></g><path d="M42 66c3 5 13 5 16 0l-3 8h-10z" fill="#fde2ee"/></g></symbol>
+      <symbol id="av-dad" viewBox="0 0 100 100"><g clip-path="url(#c100)"><rect width="100" height="100" fill="#dbeafe"/><g fill="#1d4ed8"><circle cx="50" cy="38" r="16"/><path d="M33 34c0-14 8-18 17-18s17 4 17 18c-6-8-28-8-34 0z"/><path d="M4 100c0-26 24-37 46-37s46 11 46 37z"/></g><path d="M41 63l9 14 9-14z" fill="#dbeafe"/><path d="M47 70h6l2 14-5 6-5-6z" fill="#1d4ed8"/></g></symbol>
+      <symbol id="av-son" viewBox="0 0 100 100"><g clip-path="url(#c100)"><rect width="100" height="100" fill="#fef3c7"/><g fill="#b45309"><circle cx="50" cy="46" r="13"/><path d="M35 44c0-17 30-17 30 0z"/><path d="M58 41h24c0 5-14 7-24 4z"/><path d="M22 100c0-20 12-30 28-30s28 10 28 30z"/></g></g></symbol>
+      <symbol id="av-girl" viewBox="0 0 100 100"><g clip-path="url(#c100)"><rect width="100" height="100" fill="#ede9fe"/><g fill="#6d28d9"><circle cx="32" cy="54" r="8"/><circle cx="68" cy="54" r="8"/><circle cx="50" cy="46" r="13"/><path d="M35 44c0-17 30-17 30 0z"/><path d="M22 100c0-20 12-30 28-30s28 10 28 30z"/></g><path d="M44 32l6 4 6-4-1 8h-10z" fill="#ede9fe"/></g></symbol>
+    </defs>
+  </svg>
+
+  <div id="phone">
+    <!-- barra de status falsa (só na moldura de computador) -->
+    <div class="statusbar" aria-hidden="true">
+      <span id="clock">9:41</span>
+      <span class="island"></span>
+      <span class="right"><svg><use href="#i-signal"/></svg><svg><use href="#i-wifi"/></svg><svg><use href="#i-battery-full"/></svg></span>
+    </div>
+
+    <!-- ===== Tela 1: contatos ===== -->
+    <section class="screen" id="screen-contacts">
+      <div class="top">
+        <div class="grow">
+          <h1>Contatos</h1>
+          <div class="sub">Escolha com quem conversar</div>
+        </div>
+        <button class="icon-btn" data-settings title="Configurações" aria-label="Configurações"><svg class="i"><use href="#i-settings"/></svg></button>
+      </div>
+      <label class="search">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input id="searchInput" placeholder="Buscar família ou pessoa" autocomplete="off">
+      </label>
+      <div class="list" id="list">
+        <div class="warn" id="voiceWarn" hidden>A voz está desligada: falta a chave do Deepgram no arquivo <b>.env</b> (veja o <b>.env.example</b>). As conversas aparecem só em texto.</div>
+        <div class="section" id="secFam">FAMÍLIAS</div>
+        <div class="card" id="famList"></div>
+        <div class="section" id="secPeople">PESSOAS</div>
+        <div class="card" id="peopleList"></div>
+        <div class="empty" id="empty">Nenhum contato encontrado.</div>
+      </div>
+      <div class="cta-wrap">
+        <div id="scenarioBox" hidden>
+          <div class="seg">
+            <button type="button" data-scenario="home">Visita em casa</button>
+            <button type="button" data-scenario="clinic">Consulta no consultório</button>
+          </div>
+          <input id="topicInput" hidden maxlength="200" placeholder="Tema da consulta (opcional)" autocomplete="off">
+        </div>
+        <button id="cta" disabled><svg><use href="#i-play"/></svg><span>Escolha um contato</span></button></div>
+    </section>
+
+    <!-- ===== Tela 2: conversa ===== -->
+    <section class="screen" id="screen-chat">
+      <div class="top">
+        <button class="icon-btn back" id="back" aria-label="Voltar"><svg class="i"><use href="#i-arrow-left"/></svg></button>
+        <div class="group" id="chatGroup" aria-hidden="true"></div>
+        <div class="titles">
+          <div class="name" id="chatName">—</div>
+          <div class="st"><span class="dot" id="liveDot"></span><span id="chatSub">pausado</span></div>
+        </div>
+        <button id="toggle" title="Iniciar" aria-label="Iniciar"><svg class="i"><use href="#i-play"/></svg><span>Iniciar</span></button>
+      </div>
+      <main id="chat"></main>
+      <form class="composer" id="form">
+        <button type="button" id="mic" class="round" title="Falar em inglês" aria-label="Falar em inglês"><svg><use href="#i-mic"/></svg></button>
+        <input id="input" placeholder="Escreva em inglês..." autocomplete="off">
+        <button type="submit" id="send" class="round" title="Enviar" aria-label="Enviar"><svg><use href="#i-send"/></svg></button>
+      </form>
+    </section>
+  </div>
+
+  <dialog id="settings">
+    <h2>Configurações</h2>
+    <label for="textModel">Modelo da conversa (texto)</label>
+    <select id="textModel"></select>
+    <div class="hint">Escreve o que cada personagem diz.</div>
+
+    <label class="opt"><input type="checkbox" id="tutorOn"> Tutor ao vivo</label>
+    <div class="hint">Depois de cada mensagem sua, mostra uma correção curta de gramática, em português.</div>
+
+    <p class="credit">Fotos fornecidas por <a href="https://www.pexels.com/" target="_blank" rel="noopener">Pexels</a></p>
+
+
+    <div class="btns">
+      <button id="cancelSettings" type="button">Cancelar</button>
+      <button id="saveSettings" type="button">Salvar</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/clinic.js"></script>
+  <script>
+    // ---------- dados de apresentação dos personagens ----------
+    const CHAR_UI = {
+      emma: { av: 'av-mom',  color: '#be185d', tint: '#fde2ee' },
+      mark: { av: 'av-dad',  color: '#1d4ed8', tint: '#dbeafe' },
+      alex: { av: 'av-son',  color: '#b45309', tint: '#fef3c7' },
+      lily: { av: 'av-girl', color: '#6d28d9', tint: '#ede9fe' },
+    };
+    const PARENT_ROLES = ['mãe', 'pai'];
+
+    const $ = (id) => document.getElementById(id);
+    const phone = $('phone');
+    const chat = $('chat');
+    const toggle = $('toggle');
+    const form = $('form');
+    const input = $('input');
+    const micBtn = $('mic');
+    const dlg = $('settings');
+
+    let cfg = null;                 // vem de /api/config
+    let selected = null;            // preset escolhido na lista de contatos
+    let current = null;             // preset da conversa aberta
+    let history = [];               // { speaker: 'emma' | 'user', text }
+    let running = false;
+    let pendingLine = null;         // Promise da próxima fala (pedida enquanto a atual toca)
+    let settings = JSON.parse(localStorage.getItem('sayahh-settings') || '{}');
+
+    // ---------- relógio ----------
+    const timeNow = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const tick = () => { $('clock').textContent = timeNow(); };
+    tick(); setInterval(tick, 20000);
+
+    // ---------- chamadas ao servidor ----------
+    async function post(url, body) {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erro desconhecido');
+      return data;
+    }
+    const startLine = (extra = {}) => post('/api/line', {
+      family: current.id, history: history.slice(), textModel: settings.textModel,
+      scenario: current.scenario, topic: settings.topic || '', shownImages: clinic?.shown || [], ...extra,
+    });
+    const persistSettings = () => localStorage.setItem('sayahh-settings', JSON.stringify(settings));
+
+    const icon = (id, cls = 'i') => `<svg class="${cls}"><use href="#${id}"/></svg>`;
+    const names = (ids) => {
+      const n = ids.map((id) => cfg.characters[id].name);
+      return n.length > 1 ? `${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}` : n[0];
+    };
+
+    // ---------- contatos ----------
+    // Miniatura da família: pais em cima lado a lado, filhos embaixo.
+    function tileHtml(members) {
+      const parents = members.filter((m) => PARENT_ROLES.includes(cfg.characters[m].role));
+      const kids = members.filter((m) => !PARENT_ROLES.includes(cfg.characters[m].role));
+      const place = (ids, size, cy, gap) => ids.map((id, i) => {
+        const cx = 26 + (i - (ids.length - 1) / 2) * gap;
+        return `<svg style="width:${size}px;height:${size}px;left:${cx - size / 2 - 2}px;top:${cy - size / 2 - 2}px"><use href="#${CHAR_UI[id].av}"/></svg>`;
+      }).join('');
+      return `<div class="tile">${place(parents, 22, 16, 20)}${place(kids, 18, 38, 18)}</div>`;
+    }
+
+    function familyItem(p) {
+      const el = document.createElement('div');
+      el.className = 'item'; el.dataset.id = p.id;
+      el.dataset.search = (p.label + ' ' + names(p.members)).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      el.innerHTML = `${tileHtml(p.members)}<div class="info"><div class="t"></div><div class="s"></div></div>
+        <span class="check">${icon('i-check')}</span><span class="chev">${icon('i-chevron-right')}</span>`;
+      el.querySelector('.t').textContent = p.label;
+      el.querySelector('.s').textContent = names(p.members);
+      return el;
+    }
+
+    function personItem(p) {
+      const id = p.members[0], c = cfg.characters[id], ui = CHAR_UI[id];
+      const el = document.createElement('div');
+      el.className = 'item'; el.dataset.id = p.id;
+      el.dataset.search = (c.name + ' ' + c.role + ' ' + c.accent).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      el.innerHTML = `<svg class="pavatar"><use href="#${ui.av}"/></svg><div class="info"><div class="t"></div><div class="s"></div></div>
+        <span class="pill" style="background:${ui.tint};color:${ui.color}"></span><span class="check">${icon('i-check')}</span>`;
+      el.querySelector('.t').textContent = c.name;
+      el.querySelector('.s').textContent = `${c.role[0].toUpperCase() + c.role.slice(1)} · sotaque ${c.accent}`;
+      el.querySelector('.pill').textContent = c.tag;
+      return el;
+    }
+
+    function select(p) {
+      selected = p;
+      document.querySelectorAll('.item').forEach((el) => el.classList.toggle('selected', el.dataset.id === p.id));
+      $('cta').disabled = false;
+      $('cta').querySelector('span').textContent = `Conversar com ${p.label}`;
+      updateScenarioBox();
+    }
+
+    // Seletor "Visita em casa | Consulta no consultório": só existe para famílias.
+    function updateScenarioBox() {
+      const isFamily = Boolean(selected && selected.kind === 'family');
+      const clinicOn = settings.scenario === 'clinic';
+      $('scenarioBox').hidden = !isFamily;
+      document.querySelectorAll('#scenarioBox [data-scenario]').forEach((b) => b.classList.toggle('on', (b.dataset.scenario === 'clinic') === clinicOn));
+      $('topicInput').hidden = !(isFamily && clinicOn);
+    }
+    document.querySelectorAll('#scenarioBox [data-scenario]').forEach((b) => b.addEventListener('click', () => {
+      settings.scenario = b.dataset.scenario;
+      persistSettings();
+      updateScenarioBox();
+    }));
+    $('topicInput').addEventListener('input', (e) => { settings.topic = e.target.value; persistSettings(); });
+
+    function renderContacts() {
+      const fam = $('famList'), ppl = $('peopleList');
+      fam.innerHTML = ''; ppl.innerHTML = '';
+      cfg.families.forEach((p) => { const el = familyItem(p); el.onclick = () => select(p); fam.appendChild(el); });
+      cfg.people.forEach((p) => { const el = personItem(p); el.onclick = () => select(p); ppl.appendChild(el); });
+      select(cfg.families[0]);
+    }
+
+    $('searchInput').addEventListener('input', (e) => {
+      const q = e.target.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+      let famShown = 0, pplShown = 0;
+      document.querySelectorAll('#famList .item').forEach((el) => { const ok = !q || el.dataset.search.includes(q); el.style.display = ok ? '' : 'none'; famShown += ok; });
+      document.querySelectorAll('#peopleList .item').forEach((el) => { const ok = !q || el.dataset.search.includes(q); el.style.display = ok ? '' : 'none'; pplShown += ok; });
+      $('secFam').style.display = $('famList').style.display = famShown ? '' : 'none';
+      $('secPeople').style.display = $('peopleList').style.display = pplShown ? '' : 'none';
+      $('empty').style.display = famShown + pplShown ? 'none' : 'block';
+    });
+
+    // ---------- conversa: tela ----------
+    const scrollDown = () => { chat.scrollTop = chat.scrollHeight; };
+
+    function addBubble(speaker, text) {
+      const c = cfg.characters[speaker], ui = CHAR_UI[speaker];
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML =
+        `<svg class="avatar"><use href="#${ui.av}"/></svg>` +
+        `<div class="bubble" style="--c:${ui.color}">` +
+          `<div class="name" style="color:${ui.color}"></div><div class="text"></div>` +
+          `<div class="wave">${icon('i-volume-2')}<span class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>` +
+          `<div class="meta"><span>${timeNow()}</span></div>` +
+        `</div>`;
+      row.querySelector('.name').textContent = `${c.name} · ${c.role}`;
+      row.querySelector('.text').textContent = text;
+      chat.appendChild(row);
+      // a mensagem do usuário foi "lida" quando a família responde
+      chat.querySelectorAll('.tick:not(.read)').forEach((t) => t.classList.add('read'));
+      scrollDown();
+      return row.querySelector('.bubble');
+    }
+
+    // Devolve o "espaço" logo abaixo da mensagem, onde o tutor mostra a correção quando ela chegar.
+    // unclear: palavras em que o Deepgram teve dúvida (só em mensagens faladas). Cada uma toca com a voz do tutor.
+    function addUserBubble(text, fromMic, unclear = []) {
+      const row = document.createElement('div');
+      row.className = 'row user';
+      row.innerHTML = `<div class="bubble"><div class="text"></div><div class="meta"><span>${timeNow()}</span><span class="tick">${icon('i-check-check')}</span></div></div>`;
+      row.querySelector('.text').textContent = text;
+      chat.appendChild(row);
+      if (fromMic) {
+        const via = document.createElement('div');
+        via.className = 'via';
+        via.innerHTML = icon('i-mic') + '<span>falado no microfone</span>';
+        chat.appendChild(via);
+      }
+      if (unclear.length) {
+        const box = document.createElement('div');
+        box.className = 'unclear';
+        box.appendChild(document.createTextNode('Soou pouco claro:'));
+        unclear.forEach((u) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'uw'; b.title = 'Ouvir como se fala';
+          b.innerHTML = icon('i-volume-2');
+          b.appendChild(document.createTextNode(u.word));
+          b.addEventListener('click', () => playTutor(u.word, b));
+          box.appendChild(b);
+        });
+        chat.appendChild(box);
+      }
+      const slot = document.createElement('div');
+      slot.className = 'tslot';
+      chat.appendChild(slot);
+      scrollDown();
+      return slot;
+    }
+
+    // Narração da consulta: texto cinza em itálico, sem balão. O texto vem da IA: só textContent.
+    function addNarration(text) {
+      const el = document.createElement('div');
+      el.className = 'narration';
+      el.textContent = text;
+      chat.appendChild(el);
+      scrollDown();
+      return el;
+    }
+
+    // Link do Pexels só se o endereço for do próprio Pexels; senão vira texto simples.
+    function pexelsLink(text, href) {
+      if (typeof href !== 'string' || !href.startsWith('https://www.pexels.com/')) return document.createTextNode(text);
+      const a = document.createElement('a');
+      a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text;
+      return a;
+    }
+
+    // Cartão de foto logo abaixo do balão da fala, com o crédito exigido pelo Pexels.
+    function addPhoto(bubble, image) {
+      if (typeof image.url !== 'string' || !image.url.startsWith('/img/')) return;
+      const box = document.createElement('div');
+      box.className = 'photo';
+      const img = document.createElement('img');
+      img.src = image.url;
+      img.alt = image.alt || '';
+      const cap = document.createElement('div');
+      cap.className = 'cap';
+      cap.appendChild(document.createTextNode('Photo by '));
+      cap.appendChild(pexelsLink(image.photographer || 'Pexels', image.photographerUrl));
+      cap.appendChild(document.createTextNode(' · '));
+      cap.appendChild(pexelsLink('Pexels', 'https://www.pexels.com/'));
+      box.append(img, cap);
+      (bubble.closest('.row') || bubble).after(box);
+      scrollDown();
+    }
+
+    function addTyping() {
+      const el = document.createElement('div');
+      el.className = 'typing';
+      const who = current.kind === 'person' ? `${cfg.characters[current.members[0]].name} está digitando...` : 'digitando...';
+      el.innerHTML = `<div class="dots"><i></i><i></i><i></i></div><span></span>`;
+      el.querySelector('span').textContent = who;
+      chat.appendChild(el);
+      scrollDown();
+      return el;
+    }
+
+    function addError(text) {
+      const s = document.createElement('div');
+      s.className = 'status';
+      s.textContent = text;
+      chat.appendChild(s);
+      scrollDown();
+    }
+
+    function updateToggle() {
+      toggle.hidden = current && current.kind === 'person';
+      toggle.classList.toggle('on', running);
+      toggle.innerHTML = icon(running ? 'i-square' : 'i-play') + `<span>${running ? 'Parar' : 'Iniciar'}</span>`;
+      toggle.title = toggle.ariaLabel = running ? 'Parar' : 'Iniciar';
+      $('liveDot').classList.toggle('on', running);
+      if (current) {
+        $('chatSub').textContent = running
+          ? 'ao vivo'
+          : (current.kind === 'person' ? 'online' : 'pausado');
+      }
+    }
+
+    function fail(err) {
+      addError('Erro: ' + err.message);
+      running = false;
+      pendingLine = null;
+      if (clinic) clinic.timer.disarm();
+      updateToggle();
+    }
+
+    // ---------- áudio ----------
+    let currentAudio = null;
+    function playWav(base64, bubble, rate = 1) {
+      return new Promise((resolve, reject) => {
+        const done = () => bubble.classList.remove('speaking');
+        currentAudio = new Audio('data:audio/wav;base64,' + base64);
+        // rate > 1 deixa a voz mais aguda (e um pouco mais rápida). É assim que a Lily soa mais jovem.
+        currentAudio.preservesPitch = currentAudio.mozPreservesPitch = currentAudio.webkitPreservesPitch = false;
+        currentAudio.defaultPlaybackRate = currentAudio.playbackRate = rate;
+        currentAudio.onended = () => { done(); resolve(); };
+        currentAudio.onerror = (e) => { done(); reject(e); };
+        bubble.classList.add('speaking');
+        currentAudio.play().catch((e) => { done(); reject(e); });
+      });
+    }
+
+    // ---------- conversa: lógica ----------
+    // Em família, enquanto uma fala toca, a próxima já é pedida: a conversa flui quase sem pausa.
+    // Na conversa individual, a pessoa fala uma vez e espera a resposta do usuário.
+    async function conversationLoop() {
+      const solo = current.kind === 'person';
+      while (running) {
+        if (!pendingLine) pendingLine = startLine();
+
+        const typing = addTyping();
+        let turn;
+        try { turn = await pendingLine; } catch (err) { typing.remove(); return fail(err); }
+        typing.remove();
+        if (!running) return;
+
+        history.push({ speaker: turn.speaker, text: turn.line });
+        const bubble = addBubble(turn.speaker, turn.line);
+
+        const audioPromise = post('/api/speak', { speaker: turn.speaker, text: turn.line });
+        pendingLine = running && !solo ? startLine() : null;
+
+        try {
+          const { audio } = await audioPromise;
+          if (!running) return;
+          await playWav(audio, bubble, cfg.characters[turn.speaker].rate);
+        } catch (err) { return fail(err); }
+
+        if (solo) { running = false; updateToggle(); return; }
+      }
+    }
+
+    function startConversation() {
+      running = true;
+      updateToggle();
+      if (isClinic()) { resumeClinic(); return; }
+      conversationLoop();
+    }
+
+    function stopConversation() {
+      running = false;
+      pendingLine = null;
+      if (clinic) {   // pausa a consulta: cancela a cobrança e qualquer rodada em andamento
+        clinic.timer.disarm();
+        clinic.epoch++;
+        clinic.session++;
+        clinic.busy = 0;
+        clinic.playing = Promise.resolve();
+      }
+      if (currentAudio) currentAudio.pause();
+      document.querySelectorAll('.bubble.speaking').forEach((b) => b.classList.remove('speaking'));
+      document.querySelectorAll('.typing').forEach((t) => t.remove());
+      updateToggle();
+    }
+
+    toggle.addEventListener('click', () => (running ? stopConversation() : startConversation()));
+
+    const lastFamilyLine = () => {
+      for (let i = history.length - 1; i >= 0; i--) if (history[i].speaker !== 'user' && history[i].speaker !== 'narrator') return history[i].text;
+      return '';
+    };
+
+    function sendUserText(text, fromMic = false, unclear = []) {
+      const clean = text.trim();
+      if (!clean || !current) return;
+      const familyLine = lastFamilyLine();
+      history.push({ speaker: 'user', text: clean });
+      const slot = addUserBubble(clean, fromMic, unclear);
+      if (isClinic()) answerClinic();
+      else if (running) pendingLine = startLine();   // recalcula a próxima fala com a mensagem do usuário
+      else startConversation();
+      runTutor(clean, familyLine, slot, fromMic, unclear.map((u) => u.word));   // em paralelo: não atrasa a conversa
+    }
+
+    // ---------- tutor ao vivo ----------
+    function mk(tag, cls, text) {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text) el.textContent = text;   // textContent: o texto vem da IA, nunca como HTML
+      return el;
+    }
+
+    let tutorAudio = null;
+    async function playTutor(text, btn) {
+      btn.disabled = true;
+      try {
+        const { audio } = await post('/api/speak', { speaker: 'tutor', text });
+        if (tutorAudio) tutorAudio.pause();
+        tutorAudio = new Audio('data:audio/wav;base64,' + audio);
+        await tutorAudio.play();
+      } catch (err) { addError('Erro: ' + err.message); }
+      finally { btn.disabled = false; }
+    }
+
+    function renderTutor(slot, fb) {
+      if (fb.ok) {
+        slot.className = 'tutor-ok';
+        slot.innerHTML = icon('i-check') + '<span>Tutor: tudo certo!</span>';
+        return;
+      }
+      slot.className = 'tutor';
+      const th = mk('div', 'th'); th.innerHTML = icon('i-graduation-cap'); th.appendChild(mk('span', '', 'TUTOR'));
+      slot.appendChild(th);
+      if (fb.corrected) {
+        const row = mk('div', 'better');
+        row.appendChild(mk('span', '', fb.corrected));
+        if (cfg.voiceReady) {
+          const b = mk('button', 'listen'); b.type = 'button'; b.title = 'Ouvir'; b.setAttribute('aria-label', 'Ouvir a frase correta');
+          b.innerHTML = icon('i-volume-2');
+          b.addEventListener('click', () => playTutor(fb.corrected, b));
+          row.appendChild(b);
+        }
+        slot.appendChild(row);
+      }
+      if (fb.tip) slot.appendChild(mk('div', 'tip', fb.tip));
+    }
+
+    async function runTutor(text, familyLine, slot, spoken, unclear) {
+      if (settings.tutor === false) return;   // ligado por padrão
+      try {
+        const fb = await post('/api/tutor', { text, familyLine, spoken, unclear, textModel: settings.textModel });
+        renderTutor(slot, fb);
+        scrollDown();
+      } catch (err) { console.warn('Tutor indisponível:', err.message); }
+    }
+
+    form.addEventListener('submit', (e) => { e.preventDefault(); sendUserText(input.value); input.value = ''; });
+
+    // ---------- consulta no consultório ----------
+    // A família espera a Dra. falar. Cada mensagem dela abre uma "rodada" de até 2 falas; se ela demora,
+    // um membro cobra (no máx. 2 vezes seguidas). Regras puras em /clinic.js (window.SayAhhClinic).
+    // O laço da "Visita em casa" (conversationLoop) não é tocado por nada daqui.
+    let clinic = null;   // estado da consulta aberta: { epoch, nudgesInRow, linesSinceImage, busy, playing, timer }
+    const isClinic = () => Boolean(current && current.scenario === 'clinic');
+    const audioPlaying = () => Boolean(currentAudio && !currentAudio.paused && !currentAudio.ended);
+    const stripStars = (s) => s.replace(/^\*\s*|\s*\*$/g, '');
+    const speakReq = (speaker, text) => post('/api/speak', { speaker, text });
+
+    function newClinic() {
+      const R = window.SayAhhClinic;
+      // session: sobe quando a consulta é pausada ou fechada; áudio que ainda estava baixando não toca depois disso.
+      const c = { epoch: 0, session: 0, nudgesInRow: 0, linesSinceImage: R.CLINIC.imageGap, shown: [], busy: 0, playing: Promise.resolve(), timer: null };
+      c.timer = R.createNudgeTimer({
+        delayMs: (cfg.nudgeSeconds || 25) * 1000,
+        canFire: () => R.canNudge({
+          paused: !running, audioPlaying: audioPlaying() || c.busy > 0, recording: Boolean(mic),
+          typing: input.value.trim() !== '', nudgesInRow: c.nudgesInRow,
+        }),
+        onFire: () => fireNudge(c),
+      });
+      return c;
+    }
+
+    function armNudge() {
+      if (clinic && running && clinic.nudgesInRow < window.SayAhhClinic.CLINIC.maxNudges) clinic.timer.arm();
+    }
+
+    // Entra no consultório: o narrador abre a cena e a família espera.
+    function openClinic() {
+      clinic = newClinic();
+      running = true;
+      updateToggle();
+      const c = clinic;
+      const text = window.SayAhhClinic.openingLine(current.members.map((m) => cfg.characters[m].name));
+      history.push({ speaker: 'narrator', text: stripStars(text) });
+      c.busy++;
+      const session = c.session;
+      const alive = () => session === c.session && running && clinic === c;
+      c.playing = (async () => {
+        const el = addNarration(text);
+        try {
+          const { audio } = await speakReq('narrator', stripStars(text));
+          if (!alive()) return;
+          await playWav(audio, el, cfg.narratorRate || 1);
+        } catch (err) { if (alive()) fail(err); }
+      })();
+      c.playing.then(() => { c.busy = Math.max(0, c.busy - 1); if (clinic === c) armNudge(); });
+    }
+
+    // "Continuar" depois de pausar: não repete nada, só recomeça a contagem.
+    function resumeClinic() {
+      clinic.nudgesInRow = 0;
+      armNudge();
+    }
+
+    const recordTurn = (turn, isNudge = false) => {
+      if (clinic && turn.image && !isNudge && cfg.imagesReady) {   // a próxima fala da rodada já sabe que esse assunto saiu
+        clinic.shown.push(turn.image);
+        if (clinic.shown.length > 6) clinic.shown.shift();
+      }
+      if (turn.narration) history.push({ speaker: 'narrator', text: turn.narration });
+      history.push({ speaker: turn.speaker, text: turn.line });
+    };
+
+    // Mostra e fala uma fala da família (com a narração antes, se houver). A foto chega em paralelo.
+    async function playTurn(c, turn, isNudge) {
+      const R = window.SayAhhClinic;
+      const session = c.session;
+      const alive = () => session === c.session && running && clinic === c;   // false depois de Parar ou Voltar
+      const narrAudio = turn.narration ? speakReq('narrator', turn.narration) : null;
+      const lineAudio = speakReq(turn.speaker, turn.line);
+      narrAudio?.catch(() => {}); lineAudio.catch(() => {});
+
+      let photo = Promise.resolve(null);
+      if (!isNudge) {
+        const show = R.shouldShowImage({ wantsImage: Boolean(turn.image) && cfg.imagesReady, linesSinceImage: c.linesSinceImage });
+        c.linesSinceImage++;
+        if (show) {
+          photo = fetch('/api/image?q=' + encodeURIComponent(turn.image))
+            .then((r) => r.json()).then((d) => d.image || null)
+            .catch((err) => { console.warn('Foto indisponível:', err.message); return null; });
+        }
+      }
+
+      if (turn.narration) {
+        const el = addNarration(`* ${turn.narration} *`);
+        const { audio } = await narrAudio;
+        if (!alive()) return;
+        await playWav(audio, el, cfg.narratorRate || 1);
+        if (!alive()) return;
+      }
+      const bubble = addBubble(turn.speaker, turn.line);
+      photo.then((img) => { if (img && alive()) { addPhoto(bubble, img); c.linesSinceImage = 0; } });
+      const { audio } = await lineAudio;
+      if (!alive()) return;
+      await playWav(audio, bubble, cfg.characters[turn.speaker].rate);
+    }
+
+    // Uma rodada: a família responde à última mensagem da Dra., em até 2 falas.
+    async function runRound(c) {
+      const R = window.SayAhhClinic;
+      const epoch = c.epoch;
+      const stale = () => epoch !== c.epoch || !running || clinic !== c;
+      const ask = () => { const p = startLine(); p.catch(() => {}); return p; };
+      c.busy++;
+      try {
+        let turnsDone = 0;
+        let next = ask();
+        for (;;) {
+          const typing = addTyping();
+          let turn;
+          try { turn = await next; } finally { typing.remove(); }
+          if (stale()) return;
+          turnsDone++;
+          recordTurn(turn);
+          const more = R.roundContinues({ turnsDone, done: turn.done });
+          if (more) next = ask();   // já pede a próxima enquanto esta toca
+          c.playing = playTurn(c, turn, false);
+          await c.playing;
+          if (!more || stale()) return;
+        }
+      } catch (err) {
+        if (epoch === c.epoch) fail(err);
+      } finally {
+        c.busy = Math.max(0, c.busy - 1);
+        if (epoch === c.epoch) armNudge();
+      }
+    }
+
+    // A família cobra: "Doctor? Are you still there?"
+    async function fireNudge(c) {
+      const epoch = c.epoch;
+      c.busy++;
+      c.nudgesInRow++;
+      try {
+        const turn = await startLine({ nudge: true });
+        if (epoch !== c.epoch || !running) return;
+        recordTurn(turn, true);
+        c.playing = playTurn(c, turn, true);
+        await c.playing;
+      } catch (err) {
+        if (epoch === c.epoch) fail(err);
+      } finally {
+        c.busy = Math.max(0, c.busy - 1);
+        if (epoch === c.epoch) armNudge();
+      }
+    }
+
+    // A Dra. falou: cancela cobrança e rodada pendente; o áudio em curso termina e começa uma rodada nova.
+    function answerClinic() {
+      const c = clinic;
+      c.epoch++;
+      c.nudgesInRow = 0;
+      c.timer.disarm();
+      if (!running) { running = true; updateToggle(); }
+      const epoch = c.epoch;
+      c.playing.catch(() => {}).then(() => { if (epoch === c.epoch && clinic === c) runRound(c); });
+    }
+
+    // ---------- navegação ----------
+    function openChat(p) {
+      current = { ...p, scenario: p.kind === 'family' && settings.scenario === 'clinic' ? 'clinic' : 'home' };
+      clinic = null;
+      history = [];
+      chat.innerHTML = '<div class="day">Hoje</div>';
+      $('chatName').textContent = p.label;
+      $('chatSub').textContent = names(p.members);
+      $('chatGroup').innerHTML = p.members.map((m) => `<svg><use href="#${CHAR_UI[m].av}"/></svg>`).join('');
+      phone.classList.add('in-chat');
+      updateToggle();
+      if (isClinic()) openClinic();   // na consulta a família espera a Dra. falar
+      else startConversation();       // em casa a família já começa a falar ao entrar
+    }
+
+    function closeChat() {
+      stopConversation();
+      clinic = null;
+      phone.classList.remove('in-chat');
+      current = null;
+    }
+
+    $('cta').addEventListener('click', () => selected && openChat(selected));
+    $('back').addEventListener('click', closeChat);
+
+    // ---------- microfone ----------
+    // O navegador grava; o servidor manda o áudio ao Deepgram, que devolve o texto e as palavras pouco claras.
+    // A gravação para sozinha quando você fica em silêncio, ou ao tocar no microfone de novo.
+    const SPEECH_RMS = 0.02;      // volume mínimo para considerar que é fala
+    const SILENCE_MS = 1400;      // silêncio depois da fala para encerrar
+    const NO_SPEECH_MS = 8000;    // ninguém falou: encerra e descarta
+    const MAX_REC_MS = 30000;
+    let mic = null;               // gravação em andamento
+
+    function micSupported() {
+      return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+    }
+
+    async function startMic() {
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch { addError('Não consegui usar o microfone. Permita o acesso nas configurações do navegador.'); return; }
+
+      const chunks = [];
+      const recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+
+      const m = { recorder, heard: false, startedAt: Date.now(), lastVoice: Date.now(), timer: null, discard: false };
+      mic = m;
+      m.timer = setInterval(() => {
+        analyser.getByteTimeDomainData(samples);
+        let sum = 0;
+        for (const v of samples) { const x = (v - 128) / 128; sum += x * x; }
+        const now = Date.now();
+        if (Math.sqrt(sum / samples.length) > SPEECH_RMS) { m.heard = true; m.lastVoice = now; }
+        if (m.heard && now - m.lastVoice > SILENCE_MS) stopMic();
+        else if (!m.heard && now - m.startedAt > NO_SPEECH_MS) { m.discard = true; stopMic(); }
+        else if (now - m.startedAt > MAX_REC_MS) stopMic();
+      }, 100);
+
+      recorder.onstop = () => {
+        clearInterval(m.timer);
+        stream.getTracks().forEach((t) => t.stop());
+        ctx.close();
+        micBtn.classList.remove('on');
+        if (mic === m) mic = null;
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        if (m.discard || !m.heard) { addError('Não ouvi nada. Toque no microfone e fale de novo.'); return; }
+        transcribeAndSend(blob);
+      };
+      recorder.start();
+      micBtn.classList.add('on');
+    }
+
+    function stopMic() {
+      if (mic && mic.recorder.state !== 'inactive') mic.recorder.stop();
+    }
+
+    // Manda a gravação ao servidor e envia a mensagem com o texto que voltou.
+    async function transcribeAndSend(blob) {
+      const wait = document.createElement('div');
+      wait.className = 'via';
+      wait.innerHTML = icon('i-mic') + '<span>transcrevendo...</span>';
+      chat.appendChild(wait);
+      scrollDown();
+      try {
+        const res = await fetch('/api/transcribe', { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm' }, body: blob });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Erro desconhecido');
+        wait.remove();
+        if (!data.text) { addError('Não consegui entender. Tente falar de novo, um pouco mais perto do microfone.'); return; }
+        sendUserText(data.text, true, data.unclear || []);
+      } catch (err) {
+        wait.remove();
+        addError('Erro: ' + err.message);
+      }
+    }
+
+    micBtn.addEventListener('click', () => {
+      if (!current) return;
+      if (mic) stopMic(); else startMic();
+    });
+
+    // ---------- configurações ----------
+    function fillSelect(sel, options, selectedValue) {
+      sel.innerHTML = '';
+      options.forEach((opt) => {
+        const o = document.createElement('option');
+        o.value = opt; o.textContent = opt; o.selected = opt === selectedValue;
+        sel.appendChild(o);
+      });
+    }
+    document.querySelectorAll('[data-settings]').forEach((b) => b.addEventListener('click', () => {
+      $('textModel').value = settings.textModel;
+      $('tutorOn').checked = settings.tutor !== false;
+      dlg.showModal();
+    }));
+    $('cancelSettings').addEventListener('click', () => dlg.close());
+    $('saveSettings').addEventListener('click', () => {
+      settings.textModel = $('textModel').value;
+      settings.tutor = $('tutorOn').checked;
+      localStorage.setItem('sayahh-settings', JSON.stringify(settings));
+      dlg.close();
+    });
+
+    // ---------- início ----------
+    (async function init() {
+      try {
+        cfg = await (await fetch('/api/config')).json();
+      } catch (err) {
+        $('famList').textContent = 'Não consegui carregar os contatos. O servidor está rodando?';
+        return;
+      }
+      settings.textModel = cfg.textModels.includes(settings.textModel) ? settings.textModel : cfg.defaults.textModel;
+      delete settings.ttsModel; delete settings.tutorPron;   // sobras de versões antigas
+      fillSelect($('textModel'), cfg.textModels, settings.textModel);
+      $('topicInput').value = settings.topic || '';
+      $('voiceWarn').hidden = cfg.voiceReady;
+      if (!cfg.voiceReady || !micSupported()) {
+        micBtn.disabled = true;
+        micBtn.title = !cfg.voiceReady ? 'O microfone precisa da chave do Deepgram no .env' : 'Seu navegador não consegue gravar áudio.';
+      }
+      renderContacts();
+    })();
+  </script>
+</body>
+</html>
