@@ -57,7 +57,18 @@ export async function startApp(env = {}) {
 export const postJson = (url, body) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+// localStorage de mentira para os testes dos módulos de public/js.
+export function memStorage(initial = {}) {
+  const data = { ...initial };
+  return {
+    getItem: (k) => (k in data ? data[k] : null),
+    setItem: (k, v) => { data[k] = String(v); },
+    removeItem: (k) => { delete data[k]; },
+    dump: () => ({ ...data }),
+  };
+}
+
+export const JPEG =Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 
 // Pexels falso. mode: 'ok' | 'empty' | '429' | 'otherhost' | 'html'
 export async function fakePexels(mode = 'ok') {
