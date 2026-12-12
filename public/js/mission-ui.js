@@ -1,0 +1,274 @@
+// A missão de uma lição, em tela cheia: cartões, "O que significa?", ouvir, falar e mini diálogo.
+import { $, el, icon, mascot, lockBackground } from './dom.js';
+import { app } from './app-state.js';
+import { profile, progress } from './store.js';
+import { buildMission, gradedCount, percentOf, speechMatches } from './missions.js';
+import { speakText, micSupported, startRecording, transcribe, stopAudio } from './voice.js';
+import { nextLesson } from './lessons-index.js';
+
+const PASS_PERCENT = 60;           // abaixo disso a lição não conta como concluída
+let lesson = null;
+let steps = [];
+let index = 0;
+let correct = 0;
+let skipped = 0;
+let audioText = '';
+let recording = null;
+let micStarting = false;
+let opener = null;                // quem abriu a missão: recebe o foco de volta
+let token = 0;                     // sobe a cada passo: respostas atrasadas do microfone são ignoradas
+
+const body = () => $('practice-body');
+const check = () => $('practice-check');
+
+function updateTopbar() {
+  $('practice-progress-fill').style.width = `${steps.length ? (index / steps.length) * 100 : 0}%`;
+  $('practice-progress-label').textContent = `${Math.min(index + 1, steps.length)}/${steps.length}`;
+}
+
+function radioOptions(options, onPick) {
+  const wrap = el('div', 'pm-options');
+  options.forEach((text) => {
+    const b = el('button', 'pm-option');
+    b.type = 'button'; b.dataset.value = text;
+    b.append(el('span', 'pm-radio'), el('span', 'pm-option-text', text));
+    b.addEventListener('click', () => {
+      wrap.querySelectorAll('.pm-option').forEach((o) => o.classList.remove('selected'));
+      b.classList.add('selected');
+      onPick(text);
+    });
+    wrap.appendChild(b);
+  });
+  return wrap;
+}
+
+function feedback(state, shown) {
+  if (document.getElementById('practice-feedback')) return;   // cada passo vale uma resposta só
+  token += 1;                                                  // o microfone deste passo não responde mais
+  if (state === 'correct') correct += 1;
+  check().style.display = 'none';
+  const panel = el('div', `practice-feedback show ${state}`);
+  panel.id = 'practice-feedback';
+  panel.setAttribute('role', 'status');
+  const msg = el('span');
+  msg.insertAdjacentHTML('afterbegin', icon(state === 'correct' ? 'circle-check' : 'circle-x'));
+  msg.appendChild(document.createTextNode(state === 'correct' ? 'Correto!' : `Era: ${shown}`));
+  const next = el('button', '', 'Continuar');
+  next.type = 'button'; next.id = 'feedback-continue';
+  next.addEventListener('click', () => { panel.remove(); advance(); });
+  panel.append(msg, next);
+  $('practice-screen').appendChild(panel);
+  next.focus();
+}
+
+function advance() {
+  recording?.stop();
+  index += 1;
+  render();
+}
+
+function render() {
+  token += 1;
+  document.getElementById('practice-feedback')?.remove();
+  if (index >= steps.length) return renderResult();
+  const step = steps[index];
+  updateTopbar();
+  const b = body();
+  b.replaceChildren();
+  check().style.display = 'block';
+  check().disabled = false;
+  check().textContent = 'Verificar';
+  check().onclick = null;
+  $('practice-screen').scrollTop = 0;
+  ({ learn: renderLearn, choose: renderChoose, listen: renderListen, speak: renderSpeak, dialogue: renderDialogue })[step.type](step, b);
+}
+
+function renderLearn(step, b) {
+  audioText = step.en;
+  const card = el('div', 'pm-learn-card');
+  const badge = el('span', 'pm-mic-badge'); badge.innerHTML = mascot('avatar');
+  const row = el('div', 'pm-word-row'); row.appendChild(el('strong', '', step.en));
+  const hear = el('button', 'pm-hear'); hear.type = 'button';
+  hear.insertAdjacentHTML('afterbegin', icon('volume-2'));
+  hear.appendChild(document.createTextNode('Ouvir'));
+  hear.addEventListener('click', () => say(step.en, hear));
+  card.append(badge, row, el('div', 'pm-translation', step.pt), hear);
+  b.appendChild(card);
+  if (step.related.length) {
+    b.appendChild(el('div', 'pm-related-label', 'Veja também:'));
+    const list = el('div', 'pm-related-list');
+    step.related.forEach(([en, pt]) => {
+      const item = el('div', 'pm-related-item');
+      item.append(el('span', '', en), el('span', '', pt));
+      list.appendChild(item);
+    });
+    b.appendChild(list);
+  }
+  check().textContent = 'Próximo →';
+  check().onclick = advance;
+}
+
+function renderChoose(step, b) {
+  audioText = step.en;
+  let picked = null;
+  b.append(el('h2', 'pm-heading', 'O que significa?'), el('div', 'practice-word', step.en));
+  b.appendChild(radioOptions(step.options, (v) => { picked = v; check().disabled = false; }));
+  check().disabled = true;
+  check().onclick = () => picked && feedback(picked === step.answer ? 'correct' : 'wrong', step.answer);
+}
+
+function renderListen(step, b) {
+  audioText = step.answer;
+  let picked = null;
+  const mas = el('div', 'pm-listen-mascot'); mas.innerHTML = mascot('listening');
+  const play = el('button', 'pm-play-btn'); play.type = 'button'; play.setAttribute('aria-label', 'Ouvir');
+  play.innerHTML = icon('play');
+  play.addEventListener('click', () => say(step.answer, play));
+  b.append(el('h2', 'pm-heading', 'Ouça e selecione'), mas, play, el('div', 'pm-listen-question', 'Qual é a frase que você ouviu?'));
+  b.appendChild(radioOptions(step.options, (v) => { picked = v; check().disabled = false; }));
+  check().disabled = true;
+  check().onclick = () => picked && feedback(picked === step.answer ? 'correct' : 'wrong', step.answer);
+}
+
+function renderSpeak(step, b) {
+  audioText = step.en;
+  const canSpeak = Boolean(app.cfg?.voiceReady) && micSupported();
+  const mic = el('button', 'practice-mic-btn'); mic.type = 'button'; mic.setAttribute('aria-label', 'Falar');
+  mic.innerHTML = icon('mic', 'btn-icon');
+  const hint = el('div', 'practice-hint', canSpeak ? 'Toque no microfone e fale.' : (!app.cfg?.voiceReady ? 'A voz precisa da chave do Deepgram no arquivo .env.' : 'Seu navegador não consegue gravar áudio.'));
+  hint.id = 'practice-heard';
+  const mas = el('div', 'pm-speak-mascot'); mas.innerHTML = mascot('talking');
+  const skip = el('button', 'pm-skip', 'Não consigo falar agora'); skip.type = 'button';
+  skip.addEventListener('click', () => { skipped += 1; advance(); });
+  b.append(el('h2', 'pm-heading', 'Fale a frase'), mic, el('div', 'pm-speak-phrase', step.en), el('div', 'pm-speak-translation', `(${step.pt})`), mas, hint, skip);
+  check().style.display = 'none';
+  mic.disabled = !canSpeak;
+
+  const mine = token;
+  mic.addEventListener('click', async () => {
+    if (document.getElementById('practice-feedback') || micStarting) return;
+    if (recording) { recording.stop(); return; }
+    micStarting = true;
+    let ctl;
+    try { ctl = await startRecording(); } catch { hint.textContent = 'Não consegui usar o microfone. Permita o acesso nas configurações do navegador.'; return; } finally { micStarting = false; }
+    if (mine !== token) { ctl.stop(); return; }   // já passou para outro passo enquanto pedia permissão
+    recording = ctl;
+    mic.classList.add('listening');
+    hint.textContent = 'Estou ouvindo…';
+    const { blob } = await ctl.done;
+    recording = null;
+    mic.classList.remove('listening');
+    if (mine !== token) return;                       // a pessoa já passou para outro passo
+    if (!blob) { hint.textContent = 'Não ouvi nada. Toque no microfone e tente de novo.'; return; }
+    mic.classList.add('thinking'); mic.disabled = true;
+    hint.textContent = 'Conferindo…';
+    try {
+      const { text } = await transcribe(blob);
+      if (mine !== token) return;
+      mic.classList.remove('thinking'); mic.disabled = false;
+      if (!text) { hint.textContent = 'Não consegui entender. Fale de novo, um pouco mais perto do microfone.'; return; }
+      hint.textContent = `Você disse: ${text}`;
+      feedback(speechMatches(step.en, text) ? 'correct' : 'wrong', step.en);
+    } catch (err) {
+      if (mine !== token) return;
+      mic.classList.remove('thinking'); mic.disabled = false;
+      hint.textContent = 'Erro: ' + err.message;
+    }
+  });
+}
+
+function renderDialogue(step, b) {
+  audioText = step.they;
+  let picked = null;
+  const chat = el('div', 'pm-chat');
+  const left = el('div', 'pm-chat-row');
+  const av = el('span', 'pm-chat-avatar'); av.innerHTML = mascot('avatar');
+  left.append(av, el('div', 'pm-chat-bubble', step.they));
+  const right = el('div', 'pm-chat-row me');
+  const blank = el('div', 'pm-chat-bubble blank', '?');
+  right.appendChild(blank);
+  chat.append(left, right);
+  const chips = el('div', 'pm-chips');
+  step.options.forEach((text) => {
+    const c = el('button', 'pm-chip', text);
+    c.type = 'button';
+    c.addEventListener('click', () => {
+      chips.querySelectorAll('.pm-chip').forEach((x) => x.classList.remove('selected'));
+      c.classList.add('selected');
+      picked = text;
+      blank.textContent = text;
+      blank.classList.add('filled');
+      check().disabled = false;
+    });
+    chips.appendChild(c);
+  });
+  b.append(el('h2', 'pm-heading', 'Complete o diálogo'), chat, chips);
+  check().disabled = true;
+  check().onclick = () => picked && feedback(picked === step.answer ? 'correct' : 'wrong', step.answer);
+}
+
+async function say(text, btn) {
+  btn.disabled = true;
+  try { await speakText(text, { voiceReady: app.cfg?.voiceReady }); } finally { btn.disabled = false; }
+}
+
+function renderResult() {
+  const graded = gradedCount(steps) - skipped;
+  const percent = percentOf(correct, graded);
+  const passed = percent >= PASS_PERCENT;
+  let xp = 0;
+  if (passed) xp = progress.completeLesson({ level: lesson.level, id: lesson.id }).xpGained;
+  app.refresh();
+  $('practice-progress-fill').style.width = '100%';
+  $('practice-progress-label').textContent = `${steps.length}/${steps.length}`;
+  check().style.display = 'none';
+
+  const b = body();
+  b.replaceChildren();
+  const mark = el('div', 'summary-mark'); mark.innerHTML = mascot(passed ? 'celebrate' : 'thinking');
+  const ring = el('div', 'score-ring'); ring.style.setProperty('--pct', percent);
+  ring.innerHTML = `<div class="score-ring-inner"><span class="pct">${percent}%</span><span class="lbl">acerto</span></div>`;
+  b.append(mark, ring, el('h3', '', passed ? 'Lição concluída!' : 'Quase lá!'));
+  b.appendChild(el('p', 'practice-hint', `${correct} de ${graded} exercícios certos`));
+  if (passed) b.appendChild(el('p', xp ? 'result-xp' : 'practice-hint', xp ? `+${xp} XP` : 'Você já tinha concluído esta lição, então não ganha XP de novo.'));
+  else b.appendChild(el('p', 'practice-hint', `Acerte pelo menos ${PASS_PERCENT}% para concluir a lição e liberar a próxima. Tente de novo!`));
+
+  const actions = el('div', 'result-actions');
+  const upNext = passed ? nextLesson() : null;
+  if (upNext) { const n = el('button', '', `Próxima: ${upNext.title}`); n.type = 'button'; n.addEventListener('click', () => { closeMission(); app.openLesson(upNext.id); }); actions.appendChild(n); }
+  if (!passed) { const r = el('button', '', 'Tentar de novo'); r.type = 'button'; r.addEventListener('click', () => startMission(lesson)); actions.appendChild(r); }
+  const back = el('button', upNext || !passed ? 'ghost' : '', 'Voltar às lições'); back.type = 'button';
+  back.addEventListener('click', () => { closeMission(); app.go('lessons', { list: true }); });
+  actions.appendChild(back);
+  b.appendChild(actions);
+}
+
+export function startMission(l) {
+  lesson = l;
+  steps = buildMission(l);
+  index = 0; correct = 0; skipped = 0;
+  $('practice-lesson-title').textContent = l.title;
+  document.getElementById('practice-feedback')?.remove();
+  opener = document.activeElement;
+  lockBackground(true);
+  $('practice-screen').classList.remove('hidden');
+  render();
+  $('practice-close').focus();
+}
+
+export function closeMission() {
+  recording?.stop();
+  stopAudio();
+  token += 1;
+  document.getElementById('practice-feedback')?.remove();
+  $('practice-screen').classList.add('hidden');
+  lockBackground(false);
+  if (opener && document.contains(opener)) opener.focus();
+  opener = null;
+}
+
+export function initMission() {
+  $('practice-close').addEventListener('click', closeMission);
+  $('practice-speak-btn').addEventListener('click', () => { if (audioText) speakText(audioText, { voiceReady: app.cfg?.voiceReady }); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('practice-screen').classList.contains('hidden')) closeMission(); });
+}

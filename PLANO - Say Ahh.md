@@ -76,6 +76,16 @@ App para a Dra. Patrícia treinar conversação em inglês com americanos que v�
 - **Testes:** `npm test` (60 testes, sem chamar Gemini nem serviços reais). Conferido no painel com chaves reais; **não** conferido: som (ninguém ouviu as vozes nem o narrador aqui) e o microfone dentro da consulta.
 - **Limites conhecidos:** a licença do Pexels permite baixar fotos mas não trata de guardar cópia local; a foto é escolhida pela descrição do Pexels, então uma busca muito específica pode ficar sem foto (ex.: "soft bristle toothbrush"), o que é de propósito; se o Gemini devolver uma fala vazia, o servidor tenta mais uma vez antes de mostrar erro; as duas cobranças seguidas usam a mesma frase.
 
+## Nova interface, lições e histórico (dezembro/2026)
+- **Interface copiada do Lernly** (app de alemão do dono, repo `Lucca14BR/lernly`): menu lateral no computador, barra de abas no celular, início com saudação, "Seu curso", "Prática de hoje" e coluna de progresso (sequência, XP, conquistas, mensagem do dia, estatísticas). Mascote capivara e ícones Lucide locais (`public/mascots/`, `public/icons.svg`). Tudo é ES module sem build (`public/js/*.js`); CSS em `public/css/base.css` (do Lernly) + `app.css` (ajustes).
+- **Primeiro acesso:** nome, nível (Iniciante/Intermediário/Avançado) e objetivo (consultório, dia a dia ou os dois). Tudo mora no navegador (localStorage); nada vai para servidor.
+- **15 lições** (5 por nível) com **missão** de 10 passos: 5 cartões, 2 "o que significa?", ouvir e escolher, falar (microfone + Deepgram, com "não consigo falar agora") e mini diálogo. **A lição só conta (XP e libera a próxima) com 60% ou mais de acerto**; passo de fala pulado não entra na conta. +25 XP na primeira vez; repetir não dá XP. "Criar lição com IA": tema livre, o Gemini monta no nível da Dra. (validado; salvo no navegador; entra depois das lições fixas).
+- **Níveis** mudam o prompt (frases de até 12/20/25 palavras), a velocidade da voz (×0,88/×1/×1,06) e o tutor.
+- **Cenários** na consulta: check-up, criança com medo, dor de dente, primeira consulta, explicar um tratamento, emergência e "Outro…" (tema livre). **Frases úteis** ("Preciso de ajuda") com 7 grupos x 6 frases: tocar o ícone ouve, tocar a frase coloca no campo.
+- **Resumo + histórico:** ao parar a conversa (ou voltar) abre o resumo (correções do tutor + até 5 expressões novas pedidas ao Gemini em `/api/summary`) e a conversa **inteira** fica salva (últimas 40) em "Histórico", em leitura, com fotos. XP de conversa (+15, a partir de 3 mensagens) só entra na primeira vez que a conversa é encerrada.
+- **Testes:** `npm test` = 115 testes, sem chamar serviços reais. Conferido no painel (computador 1280x800 e celular 375x812) com respostas de IA simuladas; **não** conferido com Gemini/Deepgram reais nem com som/microfone.
+- **Lernly:** o repositório foi deixado público só para eu ler; pode voltar a ser privado.
+
 ## Pendente
 - Criar a conta no Deepgram e pôr `DEEPGRAM_API_KEY` no `.env`; ouvir as vozes e ajustar `rate` da Lily e do Alex.
 - Ouvir a voz do narrador (Orion) e aprovar ou trocar.
