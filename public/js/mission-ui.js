@@ -1,8 +1,8 @@
-// A missão de uma lição, em tela cheia: cartões, "O que significa?", ouvir, falar e mini diálogo.
+// A missão de uma lição, em tela cheia: cartões com imagem, testes, frases, ouvir, falar e diálogos.
 import { $, el, icon, mascot, lockBackground } from './dom.js';
 import { app } from './app-state.js';
 import { profile, progress } from './store.js';
-import { buildMission, gradedCount, percentOf, speechMatches } from './missions.js';
+import { buildMission, gradedCount, percentOf, speechMatches, orderMatches, retryStep, shuffle } from './missions.js';
 import { speakText, micSupported, startRecording, transcribe, stopAudio } from './voice.js';
 import { nextLesson } from './lessons-index.js';
 
@@ -45,7 +45,9 @@ function radioOptions(options, onPick) {
 function feedback(state, shown) {
   if (document.getElementById('practice-feedback')) return;   // cada passo vale uma resposta só
   token += 1;                                                  // o microfone deste passo não responde mais
-  if (state === 'correct') correct += 1;
+  const step = steps[index];
+  if (state === 'correct' && !step.retry) correct += 1;
+  if (state === 'wrong') { const again = retryStep(step); if (again) { steps.push(again); updateTopbar(); } }
   check().style.display = 'none';
   const panel = el('div', `practice-feedback show ${state}`);
   panel.id = 'practice-feedback';
@@ -80,32 +82,157 @@ function render() {
   check().textContent = 'Verificar';
   check().onclick = null;
   $('practice-screen').scrollTop = 0;
-  ({ learn: renderLearn, choose: renderChoose, listen: renderListen, speak: renderSpeak, dialogue: renderDialogue })[step.type](step, b);
+  if (step.retry) b.appendChild(el('div', 'pm-retry', 'Mais uma vez, para fixar'));
+  RENDERERS[step.type](step, b);
+}
+
+function hearButton(text, label = 'Ouvir') {
+  const hear = el('button', 'pm-hear'); hear.type = 'button';
+  hear.insertAdjacentHTML('afterbegin', icon('volume-2'));
+  hear.appendChild(document.createTextNode(label));
+  hear.addEventListener('click', () => say(text, hear));
+  return hear;
+}
+
+function nextButton(label = 'Próximo →') {
+  check().textContent = label;
+  check().onclick = advance;
 }
 
 function renderLearn(step, b) {
   audioText = step.en;
   const card = el('div', 'pm-learn-card');
-  const badge = el('span', 'pm-mic-badge'); badge.innerHTML = mascot('avatar');
+  const pic = el('div', 'pm-emoji'); pic.textContent = step.emoji; pic.setAttribute('aria-hidden', 'true');
   const row = el('div', 'pm-word-row'); row.appendChild(el('strong', '', step.en));
-  const hear = el('button', 'pm-hear'); hear.type = 'button';
-  hear.insertAdjacentHTML('afterbegin', icon('volume-2'));
-  hear.appendChild(document.createTextNode('Ouvir'));
-  hear.addEventListener('click', () => say(step.en, hear));
-  card.append(badge, row, el('div', 'pm-translation', step.pt), hear);
+  card.append(pic, row, el('div', 'pm-translation', step.pt), hearButton(step.en));
   b.appendChild(card);
-  if (step.related.length) {
-    b.appendChild(el('div', 'pm-related-label', 'Veja também:'));
-    const list = el('div', 'pm-related-list');
-    step.related.forEach(([en, pt]) => {
-      const item = el('div', 'pm-related-item');
-      item.append(el('span', '', en), el('span', '', pt));
-      list.appendChild(item);
-    });
-    b.appendChild(list);
+  if (step.example) {
+    const ex = el('div', 'pm-example');
+    ex.append(el('div', 'pm-example-label', 'Exemplo'), el('div', 'pm-example-en', step.example.en), el('div', 'pm-example-pt', step.example.pt), hearButton(step.example.en, 'Ouvir a frase'));
+    b.appendChild(ex);
   }
-  check().textContent = 'Próximo →';
-  check().onclick = advance;
+  nextButton();
+}
+
+function renderPicture(step, b) {
+  audioText = step.en;
+  let picked = null;
+  b.append(el('h2', 'pm-heading', 'Qual é a imagem?'), el('div', 'practice-word', step.en), hearButton(step.en));
+  const grid = el('div', 'pm-picture-grid');
+  step.options.forEach((emoji, i) => {
+    const o = el('button', 'pm-picture-option'); o.type = 'button'; o.dataset.value = emoji;
+    o.setAttribute('aria-label', `Imagem ${i + 1}`);
+    o.textContent = emoji;
+    o.addEventListener('click', () => {
+      grid.querySelectorAll('.pm-picture-option').forEach((x) => x.classList.remove('selected'));
+      o.classList.add('selected'); picked = emoji; check().disabled = false;
+    });
+    grid.appendChild(o);
+  });
+  b.appendChild(grid);
+  check().disabled = true;
+  check().onclick = () => picked && feedback(picked === step.answer ? 'correct' : 'wrong', step.answer);
+}
+
+function renderListenWord(step, b) {
+  audioText = step.answer;
+  let picked = null;
+  const play = el('button', 'pm-play-btn'); play.type = 'button'; play.setAttribute('aria-label', 'Ouvir');
+  play.innerHTML = icon('play');
+  play.addEventListener('click', () => say(step.answer, play));
+  b.append(el('h2', 'pm-heading', 'Qual palavra você ouviu?'), play);
+  b.appendChild(radioOptions(step.options, (v) => { picked = v; check().disabled = false; }));
+  check().disabled = true;
+  check().onclick = () => picked && feedback(picked === step.answer ? 'correct' : 'wrong', step.answer);
+}
+
+function renderMatch(step, b) {
+  b.append(el('h2', 'pm-heading', 'Combine os pares'), el('div', 'practice-hint', 'Toque numa palavra em inglês e depois na tradução.'));
+  const cols = el('div', 'pm-match');
+  const left = el('div', 'pm-match-col'); const right = el('div', 'pm-match-col');
+  let mistakes = 0; let pending = null; let matched = 0;
+  const mk = (text, side, key) => {
+    const x = el('button', 'pm-match-item', text); x.type = 'button';
+    x.addEventListener('click', () => {
+      if (x.classList.contains('done') || document.getElementById('practice-feedback')) return;
+      if (side === 'en') {
+        left.querySelectorAll('.pm-match-item').forEach((o) => o.classList.remove('selected'));
+        pending = { node: x, key }; x.classList.add('selected');
+        return;
+      }
+      if (!pending) return;
+      if (pending.key === key) {
+        pending.node.classList.remove('selected'); pending.node.classList.add('done'); x.classList.add('done');
+        pending = null; matched += 1;
+        if (matched === step.pairs.length) feedback(mistakes > 1 ? 'wrong' : 'correct', step.pairs.map(([en, pt]) => `${en} = ${pt}`).join(' · '));
+      } else {
+        mistakes += 1;
+        x.classList.add('wrong');
+        setTimeout(() => x.classList.remove('wrong'), 450);
+      }
+    });
+    return x;
+  };
+  step.pairs.forEach(([en]) => left.appendChild(mk(en, 'en', en)));
+  shuffle(step.pairs).forEach(([en, pt]) => right.appendChild(mk(pt, 'pt', en)));
+  cols.append(left, right);
+  b.appendChild(cols);
+  check().style.display = 'none';
+}
+
+function renderTip(step, b) {
+  const card = el('div', 'pm-tip');
+  const ic = el('span', 'pm-tip-icon'); ic.innerHTML = icon('lightbulb');
+  card.append(ic, el('strong', '', 'Dica da capivara'), el('p', '', step.text));
+  const mas = el('div', 'pm-tip-mascot'); mas.innerHTML = mascot('thinking');
+  b.append(card, mas);
+  nextButton();
+}
+
+function renderPhrases(step, b) {
+  b.append(el('h2', 'pm-heading', 'Frases para usar'), el('div', 'practice-hint', 'Ouça cada uma. Daqui a pouco você vai montar e falar algumas.'));
+  const list = el('div', 'pm-phrase-list');
+  step.list.forEach((p) => {
+    const row = el('div', 'pm-phrase');
+    const copy = el('div', 'pm-phrase-copy'); copy.append(el('strong', '', p.en), el('span', '', p.pt));
+    const btn = el('button', 'pm-phrase-play'); btn.type = 'button'; btn.setAttribute('aria-label', `Ouvir: ${p.en}`);
+    btn.innerHTML = icon('volume-2');
+    btn.addEventListener('click', () => say(p.en, btn));
+    row.append(copy, btn);
+    list.appendChild(row);
+  });
+  b.appendChild(list);
+  nextButton();
+}
+
+function renderOrder(step, b) {
+  audioText = step.answer;
+  b.append(el('h2', 'pm-heading', 'Monte a frase'), el('div', 'pm-order-pt', step.pt));
+  const line = el('div', 'pm-order-line');
+  const bank = el('div', 'pm-order-bank');
+  const picked = [];
+  const refresh = () => { line.classList.toggle('empty', !picked.length); check().disabled = picked.length !== step.words.length; };
+  const chip = (word, i) => {
+    const c = el('button', 'pm-chip', word); c.type = 'button';
+    c.addEventListener('click', () => {
+      if (document.getElementById('practice-feedback')) return;
+      if (c.parentElement === line) { picked.splice(picked.indexOf(i), 1); bank.appendChild(c); } else { picked.push(i); line.appendChild(c); }
+      refresh();
+    });
+    return c;
+  };
+  step.words.forEach((w, i) => bank.appendChild(chip(w, i)));
+  b.append(line, bank);
+  refresh();
+  check().onclick = () => feedback(orderMatches(step, picked.map((i) => step.words[i])) ? 'correct' : 'wrong', step.answer);
+}
+
+function renderFill(step, b) {
+  let picked = null;
+  b.append(el('h2', 'pm-heading', 'Complete a frase'), el('div', 'pm-fill-sentence', step.en), el('div', 'pm-order-pt', step.pt));
+  b.appendChild(radioOptions(step.options, (v) => { picked = v; check().disabled = false; }));
+  check().disabled = true;
+  check().onclick = () => picked && feedback(picked.toLowerCase() === step.answer.toLowerCase() ? 'correct' : 'wrong', step.answer);
 }
 
 function renderChoose(step, b) {
@@ -183,7 +310,9 @@ function renderDialogue(step, b) {
   const chat = el('div', 'pm-chat');
   const left = el('div', 'pm-chat-row');
   const av = el('span', 'pm-chat-avatar'); av.innerHTML = mascot('avatar');
-  left.append(av, el('div', 'pm-chat-bubble', step.they));
+  const bubble = el('div', 'pm-chat-bubble', step.they);
+  if (step.theyPt) bubble.appendChild(el('small', 'pm-chat-pt', step.theyPt));
+  left.append(av, bubble);
   const right = el('div', 'pm-chat-row me');
   const blank = el('div', 'pm-chat-bubble blank', '?');
   right.appendChild(blank);
@@ -202,10 +331,12 @@ function renderDialogue(step, b) {
     });
     chips.appendChild(c);
   });
-  b.append(el('h2', 'pm-heading', 'Complete o diálogo'), chat, chips);
+  b.append(el('h2', 'pm-heading', 'Complete o diálogo'), chat, hearButton(step.they, 'Ouvir a pergunta'), chips);
   check().disabled = true;
   check().onclick = () => picked && feedback(picked === step.answer ? 'correct' : 'wrong', step.answer);
 }
+
+const RENDERERS = { learn: renderLearn, picture: renderPicture, choose: renderChoose, listenWord: renderListenWord, match: renderMatch, tip: renderTip, phrases: renderPhrases, order: renderOrder, fill: renderFill, listen: renderListen, speak: renderSpeak, dialogue: renderDialogue };
 
 async function say(text, btn) {
   btn.disabled = true;

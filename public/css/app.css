@@ -53,11 +53,18 @@
 .topbar-profile img { background: #eaf1ff; }
 
 /* ===== Início ===== */
-.course-badge {
-  width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center;
-  border-radius: 50%; color: #fff; font-weight: 900; font-size: 13px; letter-spacing: .5px;
-  background: linear-gradient(145deg, #1f56c4, #4b91f2);
+.flag-us {
+  width: 46px; height: 30px; flex: 0 0 46px; margin-top: 6px; display: block;
+  border-radius: 6px; border: 1px solid rgba(16,46,104,.18);
+  background: url('/flag-us.svg') center / cover no-repeat;
+  box-shadow: 0 2px 6px rgba(20,50,100,.14);
 }
+.flag-us.small { width: 34px; height: 22px; flex: 0 0 34px; margin-top: 0; border-radius: 5px; }
+/* Ícones coloridos: o desenho é sempre branco sobre o fundo da cor (antes herdava a cor do próprio fundo e sumia). */
+.activity-icon { color: #fff; }
+.activity-icon.tone-blue { background: #2c7df0; }
+.activity-icon.tone-yellow { background: #d9890f; }
+.activity-icon[class*="tone-"] svg { color: #fff; stroke: #fff; }
 .add-language-card { cursor: pointer; }
 .lesson-strip .lesson-tile.done .lesson-number { background: #21b96d; box-shadow: 0 0 0 4px #e0f7ec; }
 .empty-note { color: var(--muted); font-size: 14px; text-align: center; padding: 24px 12px; }
@@ -69,7 +76,6 @@
 .daily-phrase blockquote b { color: #102e68; font-style: normal; }
 
 /* ===== Lições ===== */
-.lesson-screen-header .lesson-flag { display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 10px; background: linear-gradient(145deg, #1f56c4, #4b91f2); }
 .lesson-path-card .lesson-path-body em { font-style: normal; color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .lesson-path-icon.done { background: linear-gradient(145deg, #1faa68, #3cd18b); }
 .lesson-tag { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: #e5efff; color: var(--primary); width: fit-content; }
@@ -425,3 +431,83 @@ textarea#input { overflow-y: auto; scrollbar-width: none; }
 
 /* o atributo hidden sempre esconde, mesmo em elementos com display próprio (busca de contatos, avisos) */
 [hidden] { display: none !important; }
+
+/* ===== Missão: cartões com imagem, testes novos ===== */
+.pm-emoji {
+  width: 112px; height: 112px; margin: 0 auto 14px; display: grid; place-items: center;
+  border-radius: 28px; background: linear-gradient(145deg, #eaf1ff, #f6f9ff); border: 1px solid #dbe6fb;
+  font-size: 64px; line-height: 1; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+}
+.pm-example {
+  width: 100%; padding: 14px 16px; border-radius: 16px; background: #fff; border: 1px solid var(--line);
+  text-align: left; display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
+}
+.pm-example-label { font-size: 12px; font-weight: 800; color: var(--primary); }
+.pm-example-en { font-size: 17px; font-weight: 800; color: var(--ink); overflow-wrap: anywhere; }
+.pm-example-pt { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.pm-example .pm-hear, .practice-body > .pm-hear {
+  margin: 8px 0 0; display: inline-flex; align-items: center; gap: 6px;
+  border: 0; border-radius: 10px; padding: 8px 14px; background: #e5efff; color: var(--primary);
+  font-weight: 800; font-size: 13px; cursor: pointer;
+}
+.pm-retry { align-self: center; font-size: 12px; font-weight: 800; color: #8a5a00; background: #fff1d9; border-radius: 99px; padding: 4px 12px; }
+.practice-word { font-size: 28px; font-weight: 800; color: var(--ink); overflow-wrap: anywhere; }
+.pm-picture-grid { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pm-picture-option {
+  aspect-ratio: 1.25; display: grid; place-items: center; font-size: 56px; line-height: 1; cursor: pointer;
+  border: 2px solid var(--line); border-radius: 18px; background: #fff;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+}
+.pm-picture-option.selected { border-color: var(--primary); background: #eaf1ff; }
+.pm-match { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pm-match-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pm-match-item {
+  min-height: 48px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 13px; background: #fff;
+  color: var(--ink); font-weight: 700; font-size: 15px; cursor: pointer; overflow-wrap: anywhere;
+}
+.pm-match-item.selected { border-color: var(--primary); background: #eaf1ff; }
+.pm-match-item.done { border-color: #21b96d; background: #e0f7ec; color: #0d6b43; cursor: default; }
+.pm-match-item.wrong { border-color: #e65e56; background: #fff1f1; }
+.pm-tip {
+  width: 100%; padding: 20px; border-radius: 18px; background: #fff8e6; border: 1px solid #f3dca0;
+  text-align: left; display: flex; flex-direction: column; gap: 6px;
+}
+.pm-tip-icon { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: #d9890f; color: #fff; }
+.pm-tip-icon svg { width: 20px; height: 20px; color: #fff; stroke: #fff; }
+.pm-tip strong { color: #7a4d00; font-size: 15px; }
+.pm-tip p { margin: 0; color: #3b3326; font-size: 16px; line-height: 1.5; }
+.pm-tip-mascot { width: 120px; margin: 0 auto; }
+.pm-tip-mascot img { width: 100%; height: auto; display: block; }
+.pm-phrase-list { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.pm-phrase { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; text-align: left; }
+.pm-phrase-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pm-phrase-copy strong { font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
+.pm-phrase-copy span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.pm-phrase-play { flex: 0 0 40px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: #e5efff; color: var(--primary); display: grid; place-items: center; cursor: pointer; }
+.pm-phrase-play svg { width: 18px; height: 18px; }
+.pm-order-pt, .pm-fill-sentence + .pm-order-pt { color: var(--muted); font-size: 14px; }
+.pm-order-line {
+  width: 100%; min-height: 64px; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; align-content: flex-start;
+  border-radius: 14px; background: #fff; border: 2px dashed #c3cee2;
+}
+.pm-order-line.empty::before { content: 'Toque nas palavras abaixo'; color: #9aa8c2; font-size: 13px; align-self: center; }
+.pm-order-bank { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; min-height: 48px; }
+.pm-order-line .pm-chip { border-color: var(--primary); background: #eaf1ff; color: var(--primary); }
+.pm-fill-sentence { font-size: 22px; font-weight: 800; color: var(--ink); overflow-wrap: anywhere; }
+.pm-chat-bubble .pm-chat-pt { display: block; margin-top: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.pm-chat-bubble.me .pm-chat-pt { color: #dbe7ff; }
+
+.lesson-words { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 14px 0 4px; }
+.lesson-word { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; min-width: 0; }
+.lesson-word-emoji { flex: 0 0 34px; width: 34px; height: 34px; display: grid; place-items: center; font-size: 22px; border-radius: 10px; background: #eaf1ff; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.lesson-word-text { min-width: 0; display: flex; flex-direction: column; }
+.lesson-word-text strong { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.lesson-word-text small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Ícones apagados continuam legíveis: cinza escuro sobre cinza claro */
+.lesson-path-icon.locked { background: #dde4ef; color: #55647c; }
+.lesson-path-next .lesson-path-icon { background: #e6ebf3; color: #55647c; }
+.rail-streak-icon { color: #e07a00; }
+
+/* Pseudo-elementos também contam a borda e o espaço interno dentro da largura (o botão "Começar" saía do cartão) */
+*::before, *::after { box-sizing: border-box; }

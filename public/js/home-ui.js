@@ -49,7 +49,7 @@ export function renderHome() {
         <div class="language-grid">
           <article class="language-card">
             <div class="language-card-main">
-              <span class="course-badge" role="img" aria-label="Inglês">EN</span>
+              <span class="flag-us" role="img" aria-label="Bandeira dos Estados Unidos"></span>
               <span class="language-card-info"><strong>Inglês</strong><span>${esc(levelLabel(p.level))}</span></span>
             </div>
             <div class="home-progress-track"><div class="home-progress-fill" style="width:${pct}%"></div></div>

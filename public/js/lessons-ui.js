@@ -34,7 +34,7 @@ export function renderLessons() {
     <div class="lesson-path-connector"></div>`).join('');
 
   $('lessons-list').innerHTML = `
-    <div class="lesson-screen-header"><span class="lesson-flag">EN</span><h1>Inglês</h1></div>
+    <div class="lesson-screen-header"><span class="flag-us small" role="img" aria-label="Bandeira dos Estados Unidos"></span><h1>Inglês</h1></div>
     <div class="lesson-level-summary">
       <div class="lesson-level-row">${esc(levelLabel(p.level))}</div>
       <div class="lesson-progress-row"><div class="lesson-progress-track"><div class="lesson-progress-fill" style="width:${pct}%"></div></div><span class="lesson-progress-pct">${done}/${items.length}</span></div>
@@ -45,7 +45,7 @@ export function renderLessons() {
     </div>
     <div class="generate-card" id="generate-card">
       <h3>Criar lição com IA</h3>
-      <div class="hint">Escreva um tema e a IA monta uma lição no seu nível, com palavras, frases e um mini diálogo.</div>
+      <div class="hint">Escreva um tema e a IA monta uma lição no seu nível, com palavras, imagens, frases e mini diálogos.</div>
       <input id="generate-topic" aria-label="Tema da lição" maxlength="120" placeholder="Ex.: aparelho ortodôntico, pedir um café…" autocomplete="off">
       <button id="generate-btn" type="button">${icon('sparkles')} Criar lição</button>
       <div class="generate-status" id="generate-status" role="status"></div>
@@ -81,25 +81,27 @@ export function openLesson(id) {
   const idx = items.findIndex((x) => x.lesson.id === id);
   const status = items[idx].status;
   const done = status === 'done';
-  const first = lesson.vocab[0][0];
+  const first = lesson.vocab[0].en;
+  const total = lesson.vocab.length;
   const detail = $('lesson-detail');
   detail.innerHTML = `
     <div class="lesson-screen-header">
       <button class="lesson-back" id="lesson-back" type="button" aria-label="Voltar às lições">${icon('arrow-left')}</button>
-      <span class="lesson-flag">EN</span>
+      <span class="flag-us small" role="img" aria-label="Bandeira dos Estados Unidos"></span>
     </div>
     <div class="lesson-overview-level">${esc(levelLabel(profile.get().level))} · ${AREA_LABEL[lesson.area]}</div>
     <h2 id="lesson-title">${idx + 1}. ${esc(lesson.title)}</h2>
     <p class="lesson-overview-desc">${esc(lesson.intro)}</p>
-    <div class="lesson-progress-row"><div class="lesson-progress-track"><div class="lesson-progress-fill" style="width:${done ? 100 : 0}%"></div></div><span class="lesson-progress-pct">${done ? 5 : 0}/5</span></div>
+    <div class="lesson-progress-row"><div class="lesson-progress-track"><div class="lesson-progress-fill" style="width:${done ? 100 : 0}%"></div></div><span class="lesson-progress-pct">${done ? total : 0}/${total}</span></div>
     <div class="lesson-hero-card"><span class="lesson-hero-bubble">${esc(first)}!</span>${mascot('reading', 'mascot-svg')}</div>
+    <div class="lesson-words" aria-label="Palavras desta lição">${lesson.vocab.map((v) => `<span class="lesson-word"><span class="lesson-word-emoji" aria-hidden="true">${esc(v.emoji)}</span><span class="lesson-word-text"><strong>${esc(v.en)}</strong><small>${esc(v.pt)}</small></span></span>`).join('')}</div>
     <button class="lesson-start-btn" id="lesson-start-btn" type="button">${done ? 'Praticar de novo' : 'Começar lição'} ${icon('arrow-right', 'btn-icon-sm')}</button>
     <div class="lesson-overview-checklist-title">O que você vai aprender:</div>
     <div class="lesson-overview-checklist">
-      <div class="lesson-checklist-item">${icon('book-open')} 5 palavras novas</div>
-      <div class="lesson-checklist-item">${icon('message-circle')} Frases úteis</div>
+      <div class="lesson-checklist-item">${icon('book-open')} ${total} palavras novas, com imagem</div>
+      <div class="lesson-checklist-item">${icon('message-circle')} ${lesson.phrases.length} frases úteis para montar e falar</div>
       <div class="lesson-checklist-item">${icon('mic')} Pronúncia</div>
-      <div class="lesson-checklist-item">${icon('messages-square')} Mini diálogo</div>
+      <div class="lesson-checklist-item">${icon('messages-square')} ${(lesson.dialogues || []).length} mini diálogos</div>
     </div>`;
   $('lessons-list').classList.add('hidden');
   detail.classList.add('active');

@@ -80,7 +80,7 @@ test('estatísticas: lições, palavras (5 por lição), conversas e mensagens',
   p.completeLesson({ level: 'beginner', id: 'x1' });
   p.completeLesson({ level: 'advanced', id: 'x2' });
   p.recordSession({ userMessages: 4 });
-  assert.deepEqual(p.stats(), { lessonsDone: 2, words: 10, sessions: 1, messages: 4, streak: 1, xp: 2 * XP_PER_LESSON + 15 });
+  assert.deepEqual(p.stats(), { lessonsDone: 2, words: 16, sessions: 1, messages: 4, streak: 1, xp: 2 * XP_PER_LESSON + 15 });
 });
 
 test('conversa sem mensagem da usuária não conta; com poucas conta sem XP', () => {

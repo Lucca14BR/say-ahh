@@ -66,9 +66,25 @@ test('normalizeSummary sem nada aproveitável vira erro "empty"', () => {
 
 const aiLesson = () => ({
   id: 'qualquer', level: 'advanced', area: 'consultorio', icon: 'tooth-que-nao-existe', title: 'Retorno do paciente', intro: 'Combine o retorno.',
-  vocab: [['follow-up', 'retorno'], ['schedule', 'agendar'], ['soon', 'em breve'], ['week', 'semana'], ['remind', 'lembrar']],
-  phrases: [{ en: 'Please schedule a follow-up.', pt: 'Agende um retorno.' }, { en: 'See you next week.', pt: 'Até a próxima semana.' }, { en: 'I will remind you tomorrow.', pt: 'Eu lembro você amanhã.' }],
-  dialogue: { they: 'When should I come back?', options: ['Come back in one week.', 'The weather is lovely.', 'I like your jacket.'], answer: 0 },
+  tip: 'Em "follow-up", a ênfase cai na primeira sílaba: FOL-low-up.',
+  vocab: [
+    { en: 'follow-up', pt: 'retorno', emoji: '🔁', example: { en: 'You need a follow-up visit.', pt: 'Você precisa de uma consulta de retorno.' } },
+    { en: 'calendar', pt: 'calendário', emoji: '📆', pic: true, example: { en: 'Check your calendar, please.', pt: 'Veja seu calendário, por favor.' } },
+    { en: 'clock', pt: 'relógio', emoji: '🕐', pic: true, example: { en: 'The clock is on the wall.', pt: 'O relógio está na parede.' } },
+    { en: 'phone', pt: 'telefone', emoji: '📞', pic: true, example: { en: 'Call me on the phone.', pt: 'Ligue para mim no telefone.' } },
+    { en: 'week', pt: 'semana', emoji: '🗓️', example: { en: 'See you next week.', pt: 'Até a próxima semana.' } },
+    { en: 'soon', pt: 'em breve', emoji: '⏩', example: { en: 'We will call you soon.', pt: 'Ligaremos para você em breve.' } },
+    { en: 'remind', pt: 'lembrar', emoji: '🔔', example: { en: 'I will remind you tomorrow.', pt: 'Eu lembro você amanhã.' } },
+    { en: 'schedule', pt: 'agendar', emoji: '📝', example: { en: 'Please schedule a follow-up.', pt: 'Agende um retorno, por favor.' } },
+  ],
+  phrases: [
+    { en: 'Please schedule a follow-up.', pt: 'Agende um retorno.' }, { en: 'See you next week.', pt: 'Até a próxima semana.' }, { en: 'I will remind you tomorrow.', pt: 'Eu lembro você amanhã.' },
+    { en: 'Check your calendar, please.', pt: 'Veja sua agenda, por favor.' }, { en: 'We will call you soon.', pt: 'Ligaremos para você em breve.' },
+  ],
+  dialogues: [
+    { they: 'When should I come back?', theyPt: 'Quando devo voltar?', options: ['Come back in one week.', 'The weather is lovely.', 'I like your jacket.'], answer: 0 },
+    { they: 'Can you call me tomorrow?', theyPt: 'Pode me ligar amanhã?', options: ['Of course, I will call.', 'It is a blue car.', 'I have two cats.'], answer: 0 },
+  ],
 });
 
 test('lição da IA: vira lição válida com id novo, nível pedido e ícone seguro', () => {
@@ -82,7 +98,7 @@ test('lição da IA: vira lição válida com id novo, nível pedido e ícone se
 
 test('lição da IA com defeito não passa', () => {
   const bad = aiLesson(); bad.vocab.pop();
-  assert.throws(() => normalizeLesson(bad, { level: 'beginner', seed: 's' }), /invalid lesson.*5 palavras/);
+  assert.throws(() => normalizeLesson(bad, { level: 'beginner', seed: 's' }), /invalid lesson.*8 palavras/);
   assert.throws(() => normalizeLesson(null, { level: 'beginner', seed: 's' }), /invalid lesson/);
   const noArea = aiLesson(); noArea.area = 'x';
   assert.equal(normalizeLesson(noArea, { level: 'beginner', seed: 's' }).area, 'diaadia');
@@ -90,9 +106,10 @@ test('lição da IA com defeito não passa', () => {
 
 test('prompt da lição pede JSON no formato do app, com o tema e o nível', () => {
   const { system, contents } = buildLessonPrompt({ topic: 'agendar retorno', level: 'advanced' });
-  assert.match(system, /exactly 5/);
+  assert.match(system, /exactly 8/);
   assert.match(system, /"vocab"/);
-  assert.match(system, /"dialogue"/);
+  assert.match(system, /"dialogues"/);
+  assert.match(system, /emoji/);
   assert.match(system, /ADVANCED/);
   assert.match(contents, /agendar retorno/);
 });

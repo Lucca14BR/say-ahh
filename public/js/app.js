@@ -61,7 +61,7 @@ function initSearch() {
   input.addEventListener('input', () => {
     const q = norm(input.value).trim();
     if (q.length < 2) return close();
-    const hits = currentLessons().filter((l) => norm(`${l.title} ${l.vocab.flat().join(' ')}`).includes(q)).slice(0, 6);
+    const hits = currentLessons().filter((l) => norm(`${l.title} ${l.vocab.map((v) => `${v.en} ${v.pt}`).join(' ')}`).includes(q)).slice(0, 6);
     box.replaceChildren(...(hits.length ? hits.map((l) => {
       const b = el('button', 'search-result', l.title);
       b.type = 'button';

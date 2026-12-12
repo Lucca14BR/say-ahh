@@ -4,6 +4,7 @@
 export const XP_PER_LESSON = 25;
 export const XP_PER_SESSION = 15;      // conversa com 3 ou mais mensagens da usuária
 export const MIN_MESSAGES_FOR_XP = 3;
+export const WORDS_PER_LESSON = 8;
 const KEY = 'sayahh-progress';
 
 export const levelOf = (xp) => Math.floor(Math.max(0, Number(xp) || 0) / 100) + 1;
@@ -77,7 +78,7 @@ export function createProgress(storage, now = () => new Date()) {
     },
     stats() {
       const lessonsDone = Object.values(state.completed).reduce((n, ids) => n + ids.length, 0);
-      return { lessonsDone, words: lessonsDone * 5, sessions: state.sessions, messages: state.messages, streak: state.streak, xp: state.xp };
+      return { lessonsDone, words: lessonsDone * WORDS_PER_LESSON, sessions: state.sessions, messages: state.messages, streak: state.streak, xp: state.xp };
     },
     reset() { state = EMPTY(); save(); },
   };
