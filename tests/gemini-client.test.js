@@ -1,16 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { geminiKeyProblem, isBadGeminiKey } from '../lib/gemini-client.js';
+import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from '../lib/gemini-client.js';
 
 test('chave do AI Studio (AIza…) está certa', () => {
   assert.equal(geminiKeyProblem('AIzaSyExampleExampleExampleExampleExample1'), null);
 });
 
-test('chave do Google Cloud (AQ.…) é avisada: o Gemini só aceita chave do AI Studio', () => {
-  const msg = geminiKeyProblem('AQ.Ab8RN6ExampleExampleExampleExampleExample');
+test('o prefixo da chave não decide nada: AQ. também passa no aviso de formato', () => {
+  assert.equal(geminiKeyProblem('AQ.Ab8RN6ExampleExampleExampleExampleExample'), null);
+});
+
+test('chave recusada pelo Gemini: a mensagem diz que pode ter sido desativada e como criar outra, sem repetir a chave', () => {
+  const msg = rejectedKeyMessage();
   assert.match(msg, /aistudio\.google\.com\/apikey/);
-  assert.match(msg, /AIza/);
-  assert.ok(!msg.includes('Ab8RN6'), 'a mensagem nunca repete a chave');
+  assert.match(msg, /desativ/);
+  assert.match(msg, /GEMINI_API_KEY/);
 });
 
 test('chave vazia, com aspas ou com espaço é avisada', () => {

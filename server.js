@@ -14,7 +14,7 @@ import { buildHomePrompt } from './lib/home.js';
 import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
 import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
-import { geminiKeyProblem, isBadGeminiKey } from './lib/gemini-client.js';
+import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -391,7 +391,7 @@ function friendlyError(err) {
     return [502, 'Não consegui usar o Deepgram (voz ou microfone). Veja o terminal.'];
   }
   if (err?.status === 413) return [413, 'O áudio ficou grande demais.'];
-  if (!(err instanceof VoiceError) && isBadGeminiKey(err)) return [502, geminiKeyProblem(API_KEY) || 'O Gemini recusou a chave. Confira GEMINI_API_KEY no arquivo .env (use uma chave do Google AI Studio, que começa com "AIza").'];
+  if (!(err instanceof VoiceError) && isBadGeminiKey(err)) return [502, geminiKeyProblem(API_KEY) || rejectedKeyMessage()];
   if (isQuota(err)) return [429, 'O limite de uso do Gemini (plano gratuito) acabou por hoje. Tente mais tarde ou ative o faturamento na conta.'];
   return [500, 'Erro ao falar com o Gemini. Veja o terminal.'];
 }
@@ -447,7 +447,7 @@ const server = http.createServer(async (req, res) => {
     }
     res.writeHead(404).end('Não encontrado');
   } catch (err) {
-    console.error(isBadGeminiKey(err) && !(err instanceof VoiceError) ? 'O Gemini recusou a chave (401). Veja o aviso no começo deste terminal.' : errText(err).slice(0, 400));
+    console.error(isBadGeminiKey(err) && !(err instanceof VoiceError) ? rejectedKeyMessage() : errText(err).slice(0, 400));
     const [status, message] = friendlyError(err);
     sendJson(res, status, { error: message });
   }
