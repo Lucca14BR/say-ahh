@@ -16,10 +16,13 @@ import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
 import { buildSuggestPrompt, normalizeSuggestions } from './lib/suggest.js';
 import { shiftWavPitch } from './lib/wav.js';
+import { isAuthorized } from './lib/auth.js';
 import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
+// Senha de acesso opcional: no Render, crie a variável ACCESS_PASSWORD. Sem ela o app fica aberto (uso local).
+const ACCESS_PASSWORD = (process.env.ACCESS_PASSWORD || '').trim();
 const API_KEY = process.env.GEMINI_API_KEY;
 const isPlaceholder = (v) => !v || v.startsWith('cole_sua_chave');
 
@@ -419,6 +422,10 @@ const MIME = {
 
 const server = http.createServer(async (req, res) => {
   try {
+    if (!isAuthorized(req.headers.authorization, ACCESS_PASSWORD)) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Say Ahh", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Digite a senha de acesso do Say Ahh.');
+    }
     if (req.method === 'POST' && req.url === '/api/line') return await handleLine(req, res);
     if (req.method === 'POST' && req.url === '/api/speak') return await handleSpeak(req, res);
     if (req.method === 'POST' && req.url === '/api/transcribe') return await handleTranscribe(req, res);
@@ -472,6 +479,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Say Ahh rodando em http://localhost:${PORT}`);
+  if (ACCESS_PASSWORD) console.log('Senha de acesso: ligada (ACCESS_PASSWORD).');
   console.log(DG_ON
     ? 'Voz: Deepgram.'
     : 'Voz desligada: coloque DEEPGRAM_API_KEY no .env (veja .env.example). O texto e o tutor já funcionam.');
