@@ -327,7 +327,7 @@ async function runTutor(text, familyLine, slot, spoken, unclear) {
   if (settings.get().tutor === false) return;   // ligado por padrão
   const s = session;
   try {
-    const fb = await post('/api/tutor', { text, familyLine, spoken, unclear, textModel: settings.get().textModel, level: level() });
+    const fb = await post('/api/tutor', { text, familyLine, spoken, unclear, textModel: settings.get().textModel, level: level(), scenario: current?.scenario, members: current?.members });
     renderTutor(slot, fb);
     scrollDown();
     if (!fb.ok && (fb.corrected || fb.tip) && s) {

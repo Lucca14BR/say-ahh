@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { transcript as buildTranscript, buildClinicPrompt, normalizeClinicTurn, lastFamilySpeaker, canNarrate, retryIfEmpty } from './lib/clinic.js';
 import { createPexels, cleanQuery } from './lib/pexels.js';
-import { levelOrDefault, buildTutorSystem } from './lib/levels.js';
+import { levelOrDefault, buildTutorSystem, tutorSceneLine } from './lib/levels.js';
 import { buildHomePrompt } from './lib/home.js';
 import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
 import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
@@ -139,8 +139,9 @@ async function pickClinicLine(members, history, { topic, nudge, withImages, show
 // Tutor: corrige UMA mensagem da Dra. Patrícia (gramática e vocabulário). O texto do prompt está em lib/levels.js.
 // Ele NÃO julga pronúncia: um teste mostrou que a IA escutando o áudio inventa dicas. O sinal de
 // pronúncia que o app mostra vem do Deepgram (confiança por palavra), não do tutor.
-async function tutorReview({ text, spoken, unclear, familyLine, level }, model) {
+async function tutorReview({ text, spoken, unclear, familyLine, level, scene }, model) {
   const lines = [
+    ...(scene ? [scene] : []),
     `Her message: "${text}"`,
     `How she gave it: ${spoken ? 'spoken (text from speech recognition)' : 'typed'}`,
   ];
@@ -309,7 +310,8 @@ async function handleTranscribe(req, res) {
 
 // POST /api/tutor: corrige a mensagem da usuária (gramática e vocabulário).
 async function handleTutor(req, res) {
-  const { text, spoken, unclear, familyLine, textModel, level } = await readBody(req);
+  const { text, spoken, unclear, familyLine, textModel, level, scenario, members } = await readBody(req);
+  const names = (Array.isArray(members) ? members : []).map((id) => CHARACTERS[id]?.name).filter(Boolean);
   const clean = String(text || '').trim().slice(0, 500);
   if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
   const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
@@ -319,6 +321,7 @@ async function handleTutor(req, res) {
     unclear: Array.isArray(unclear) ? unclear.slice(0, 3).map((w) => String(w).slice(0, 30)) : [],
     familyLine: String(familyLine || '').slice(0, 300),
     level: levelOrDefault(level),
+    scene: tutorSceneLine(scenario, names),
   }, m));
   sendJson(res, 200, feedback);
 }
