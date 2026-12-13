@@ -34,7 +34,7 @@ test('o narrador tem voz própria no /api/speak e aparece na config', async () =
     assert.equal(bad.status, 400);
 
     const cfg = await (await fetch(`${app.base}/api/config`)).json();
-    assert.equal(cfg.narratorRate, 1);
+    assert.equal(cfg.narratorPitch, 1);
   } finally {
     await app.stop();
     await dg.stop();

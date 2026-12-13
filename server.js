@@ -14,6 +14,7 @@ import { buildHomePrompt } from './lib/home.js';
 import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
 import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
+import { shiftWavPitch } from './lib/wav.js';
 import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -54,18 +55,18 @@ const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
 
 // Personagens.
 //  voice: modelo de voz do Deepgram (Aura-2). O sotaque vem da própria voz.
-//  rate:  velocidade de reprodução no navegador. Acima de 1 a voz fica mais aguda e um pouco mais rápida
-//         (usado na Lily, para soar mais jovem: o Deepgram não tem voz de criança).
+//  pitch: quanto subir o tom da voz (1 = normal). O Deepgram não tem voz de criança; o servidor sobe o tom do
+//         áudio (lib/wav.js) e o navegador mantém o ritmo. Alex (15 anos) ≈ 1.2, Lily (10 anos) ≈ 1.3.
 const CHARACTERS = {
-  emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', rate: 1, personality: 'Warm, organized mom in her 40s, asks about everyone\'s day.' },
-  mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', rate: 1, personality: 'Calm, friendly dad in his 40s, likes to give advice and jokes about work.' },
-  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', rate: 1.05, personality: 'Playful teenage son, 15, casual and funny, likes games.' },
-  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', rate: 1.18, personality: 'Cheerful 10-year-old daughter, curious, loves drawing and animals.' },
+  emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', pitch: 1, personality: 'Warm, organized mom in her 40s, asks about everyone\'s day.' },
+  mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', pitch: 1, personality: 'Calm, friendly dad in his 40s, likes to give advice and jokes about work.' },
+  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', pitch: 1.22, personality: 'Playful teenage son, 15, casual and funny, likes games.' },
+  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', pitch: 1.3, personality: 'Cheerful 10-year-old daughter, curious, loves drawing and animals.' },
 };
 // Voz do tutor (só áudio: ele não entra na conversa da família).
-const TUTOR_VOICE = { voice: 'aura-2-asteria-en', rate: 1 };
+const TUTOR_VOICE = { voice: 'aura-2-asteria-en', pitch: 1 };
 // Voz do narrador da consulta ("* Lily opens her mouth *"): diferente de todos os personagens e do tutor.
-const NARRATOR_VOICE = { voice: 'aura-2-orion-en', rate: 1 };
+const NARRATOR_VOICE = { voice: 'aura-2-orion-en', pitch: 1 };
 
 const ROLE_LABEL = { 'mãe': 'Mãe', pai: 'Pai', filho: 'Filho', filha: 'Filha' };
 
@@ -165,7 +166,7 @@ class VoiceError extends Error {
 
 // Devolve o áudio (WAV 24 kHz, mono) em base64.
 // mip_opt_out=true: pede ao Deepgram para NÃO usar os textos enviados para treinar os modelos deles.
-async function speakDeepgram(text, voice) {
+async function speakDeepgram(text, voice, pitch = 1) {
   const params = new URLSearchParams({ model: voice, encoding: 'linear16', container: 'wav', sample_rate: '24000', mip_opt_out: 'true' });
   const res = await fetch(`${DG_URL}/v1/speak?${params}`, {
     method: 'POST',
@@ -173,7 +174,7 @@ async function speakDeepgram(text, voice) {
     body: JSON.stringify({ text }),
   });
   if (!res.ok) throw new VoiceError(res.status, (await res.text()).slice(0, 200));
-  return Buffer.from(await res.arrayBuffer()).toString('base64');
+  return shiftWavPitch(Buffer.from(await res.arrayBuffer()), pitch).toString('base64');
 }
 
 // Transcreve o áudio da usuária (Nova-3). Devolve o texto e as palavras em que o Deepgram teve dúvida.
@@ -288,7 +289,7 @@ async function handleSpeak(req, res) {
   if (!DG_ON) {
     return sendJson(res, 503, { error: 'Falta a chave da voz. Coloque DEEPGRAM_API_KEY no arquivo .env e reinicie.' });
   }
-  const audio = await withRetry(() => speakDeepgram(clean, who.voice));
+  const audio = await withRetry(() => speakDeepgram(clean, who.voice, who.pitch));
   sendJson(res, 200, { audio });
 }
 
@@ -413,13 +414,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url.startsWith('/img/')) return await handleImageFile(req, res);
     if (req.method === 'GET' && req.url === '/api/config') {
       const publicChars = Object.fromEntries(
-        Object.entries(CHARACTERS).map(([id, c]) => [id, { name: c.name, role: c.role, accent: c.accent, tag: c.tag, rate: c.rate }]),
+        Object.entries(CHARACTERS).map(([id, c]) => [id, { name: c.name, role: c.role, accent: c.accent, tag: c.tag, pitch: c.pitch }]),
       );
       const all = Object.values(PRESETS);
       return sendJson(res, 200, {
         characters: publicChars,
-        tutorRate: TUTOR_VOICE.rate,
-        narratorRate: NARRATOR_VOICE.rate,
+        tutorPitch: TUTOR_VOICE.pitch,
+        narratorPitch: NARRATOR_VOICE.pitch,
         families: all.filter((p) => p.kind === 'family'),
         people: all.filter((p) => p.kind === 'person'),
         textModels: TEXT_MODELS,

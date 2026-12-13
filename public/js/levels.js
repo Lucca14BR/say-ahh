@@ -10,8 +10,6 @@ export const LEVELS = [
 export const levelOrDefault = (id) => (LEVELS.some((l) => l.id === id) ? id : DEFAULT_LEVEL);
 export const levelLabel = (id) => LEVELS.find((l) => l.id === levelOrDefault(id)).label;
 
-// Velocidade final da voz = velocidade do personagem × velocidade do nível.
-export const rateFor = (levelId, charRate = 1) => charRate * LEVELS.find((l) => l.id === levelOrDefault(levelId)).rate;
-
-// Mudar a velocidade sem mudar o tom só vale para quem tem a voz normal; a Lily soa jovem justamente pelo tom.
-export const keepsPitch = (charRate = 1) => charRate === 1;
+// Ritmo final da fala = o do nível. O áudio dos personagens infantis já chega com o tom subido pelo servidor
+// (o que também o deixa mais rápido); o navegador desfaz esse "mais rápido" sem mexer no tom.
+export const rateFor = (levelId, pitch = 1) => LEVELS.find((l) => l.id === levelOrDefault(levelId)).rate / pitch;

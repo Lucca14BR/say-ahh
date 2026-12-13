@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LEVEL_PROMPTS, levelOrDefault, wordLimit, buildTutorSystem } from '../lib/levels.js';
 import { buildHomePrompt } from '../lib/home.js';
 import { buildClinicPrompt } from '../lib/clinic.js';
-import { LEVELS, rateFor, keepsPitch, levelOrDefault as clientLevel } from '../public/js/levels.js';
+import { LEVELS, rateFor, levelOrDefault as clientLevel } from '../public/js/levels.js';
 import { LEVEL_IDS } from '../public/js/lesson-schema.js';
 import { SCENARIOS, scenarioById } from '../public/js/scenarios.js';
 import { PHRASE_GROUPS, allPhrases, phraseOfTheDay } from '../public/js/phrases.js';
@@ -76,14 +76,15 @@ test('tutor adapta a correção ao nível', () => {
   assert.match(buildTutorSystem('beginner'), /Return only JSON/);
 });
 
-test('velocidade da voz: iniciante devagar, avançado um pouco mais rápido', () => {
+test('velocidade da voz: o nível manda no ritmo e o tom do personagem não atrapalha', () => {
   assert.equal(rateFor('beginner', 1), 0.88);
   assert.equal(rateFor('intermediate', 1), 1);
   assert.equal(rateFor('advanced', 1), 1.06);
-  assert.equal(rateFor('beginner', 1.1), 1.1 * 0.88);
   assert.equal(rateFor('lixo', 1), 1);
-  assert.equal(keepsPitch(1), true);       // sem mudar o tom quando o personagem tem voz normal
-  assert.equal(keepsPitch(1.1), false);    // a Lily soa jovem justamente por mudar o tom
+  // O áudio de uma criança já vem com o tom subido (e por isso mais rápido); o navegador só compensa o ritmo.
+  assert.equal(rateFor('intermediate', 1.25), 1 / 1.25);
+  assert.ok(Math.abs(rateFor('beginner', 1.25) * 1.25 - 0.88) < 1e-9, 'ritmo final = o do nível, não importa o tom');
+  assert.equal(rateFor('beginner'), 0.88);
 });
 
 test('cenários: ids únicos, tema curto, "outro" abre o campo livre', () => {

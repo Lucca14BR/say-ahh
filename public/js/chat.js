@@ -207,12 +207,12 @@ function fail(err) {
   updateToggle();
 }
 
-const charRate = (speaker) => cfg().characters[speaker]?.rate || 1;
+const charPitch = (speaker) => cfg().characters[speaker]?.pitch || 1;
 
 // Sem a chave do Deepgram a conversa segue só em texto: nenhuma fala é pedida e há uma pausa para ler.
 const speakReq = (speaker, text) => (cfg().voiceReady ? post('/api/speak', { speaker, text }).then((d) => d.audio) : Promise.resolve(null));
 const readPause = (text) => new Promise((r) => setTimeout(r, 900 + String(text).length * 35));
-const playAudio = (audio, node, rate, text) => (audio ? playWav(audio, node, { charRate: rate, level: level() }) : readPause(text));
+const playAudio = (audio, node, rate, text) => (audio ? playWav(audio, node, { pitch: rate, level: level() }) : readPause(text));
 
 // ---------- conversa: lógica ----------
 // Em família, enquanto uma fala toca, a próxima já é pedida: a conversa flui quase sem pausa.
@@ -236,7 +236,7 @@ async function conversationLoop() {
     try {
       const audio = await audioPromise;
       if (!alive()) return;
-      await playAudio(audio, bubble, charRate(turn.speaker), turn.line);
+      await playAudio(audio, bubble, charPitch(turn.speaker), turn.line);
     } catch (err) { if (my === loop) fail(err); return; }
     if (!alive()) return;
     if (solo) { running = false; updateToggle(); return; }
@@ -371,7 +371,7 @@ function openClinic() {
     try {
       const audio = await speakReq('narrator', stripStars(text));
       if (!alive()) return;
-      await playAudio(audio, node, cfg().narratorRate || 1, stripStars(text));
+      await playAudio(audio, node, cfg().narratorPitch || 1, stripStars(text));
     } catch (err) { if (alive()) fail(err); }
   })();
   c.playing.then(() => { c.busy = Math.max(0, c.busy - 1); if (clinic === c) armNudge(); });
@@ -415,7 +415,7 @@ async function playTurn(c, turn, isNudge) {
     const node = showNarration(`* ${turn.narration} *`);
     const audio = await narrAudio;
     if (!alive()) return;
-    await playAudio(audio, node, cfg().narratorRate || 1, turn.narration);
+    await playAudio(audio, node, cfg().narratorPitch || 1, turn.narration);
     if (!alive()) return;
   }
   const bubble = showFamily(turn.speaker, turn.line);
@@ -429,7 +429,7 @@ async function playTurn(c, turn, isNudge) {
   });
   const audio = await lineAudio;
   if (!alive()) return;
-  await playAudio(audio, bubble, charRate(turn.speaker), turn.line);
+  await playAudio(audio, bubble, charPitch(turn.speaker), turn.line);
 }
 
 // Uma rodada: a família responde à última mensagem da Dra., em até 2 falas.
