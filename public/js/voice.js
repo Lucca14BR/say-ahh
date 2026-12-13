@@ -153,7 +153,7 @@ const MAX_REC_MS = 30000;
 export const micSupported = () => Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 
 // Devolve { stop, done } ou lança se o microfone não abrir. done resolve com { blob } ou { blob: null, reason }.
-export async function startRecording() {
+export async function startRecording({ silenceMs = SILENCE_MS } = {}) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   const chunks = [];
   const recorder = new MediaRecorder(stream);
@@ -173,7 +173,7 @@ export async function startRecording() {
     for (const v of samples) { const x = (v - 128) / 128; sum += x * x; }
     const now = Date.now();
     if (Math.sqrt(sum / samples.length) > SPEECH_RMS) { m.heard = true; m.lastVoice = now; }
-    if (m.heard && now - m.lastVoice > SILENCE_MS) stop();
+    if (m.heard && now - m.lastVoice > silenceMs) stop();
     else if (!m.heard && now - m.startedAt > NO_SPEECH_MS) { m.discard = true; stop(); }
     else if (now - m.startedAt > MAX_REC_MS) stop();
   }, 100);

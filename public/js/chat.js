@@ -5,6 +5,7 @@ import { post } from './api.js';
 import { app } from './app-state.js';
 import { profile, settings, progress, history as store, review } from './store.js';
 import { MIN_MESSAGES_FOR_XP } from './progress.js';
+import { speakState, SPEAK_TEXT, shouldAutoListen } from './speak-mode.js';
 import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe, openStream, streamSupported } from './voice.js';
 import { CHAR_UI, addFamilyBubble, addUserBubble, addNarration, addPhoto } from './bubbles.js';
 import { SCENARIOS, scenarioById, scenarioMode } from './scenarios.js';
@@ -27,6 +28,10 @@ let clinic = null;              // estado da consulta aberta
 let mic = null;                 // gravação em andamento
 let micStarting = false;
 let loop = 0;                   // identifica o laço da conversa em casa: um laço velho nunca mexe na conversa nova
+let transcribing = false;       // o servidor está transformando a voz em texto
+let speakOn = false;            // Modo fala ligado
+let idleSince = Date.now();     // desde quando a conversa está esperando a usuária
+let lastAutoEntries = -1;       // tamanho do histórico na última vez que o microfone abriu sozinho
 let micGen = 0;                 // sobe quando a conversa para: gravação em andamento é descartada
 
 const cfg = () => app.cfg;
@@ -286,6 +291,7 @@ function sendUserText(text, fromMic = false, unclear = []) {
   if (!clean || !current) return;
   const familyLine = lastFamilyLine();
   pushEntry('user', clean);
+  lastAutoEntries = history.length;   // o automático só volta quando chegar uma fala nova da família
   resetSuggest();
   session.userMessages++;
   const { slot } = addUserBubble(chatLog(), clean, { fromMic, unclear, onHear: playTutor });
@@ -564,7 +570,7 @@ function openConversation(p) {
   chatLog().replaceChildren(el('div', 'day', 'Hoje'));
   addFamilyIntro(chatLog(), cfg(), current.members, kind, mode);
   mountStage(kind, current.members, cfg());
-  applyStageVisibility();
+  applySpeakMode();
   resetSuggest();
   $('chat-name').textContent = p.label;
   $('chat-sub').textContent = names(current.members);
@@ -601,13 +607,13 @@ export function startChat(kind) {
 }
 
 // ---------- microfone ----------
-async function onMicClick() {
+async function onMicClick({ auto = false } = {}) {
   if (!current || micStarting) return;
   if (mic) { mic.stop(); return; }
   micStarting = true;
   const gen = micGen;
   let ctl;
-  try { ctl = await startRecording(); }
+  try { ctl = await startRecording(auto ? { silenceMs: 1000 } : undefined); }
   catch { addError('Não consegui usar o microfone. Permita o acesso nas configurações do navegador.'); return; }
   finally { micStarting = false; }
   if (gen !== micGen) { ctl.stop(); return; }   // a conversa acabou enquanto o navegador pedia permissão
@@ -617,22 +623,68 @@ async function onMicClick() {
   mic = null;
   $('mic').classList.remove('listening');
   if (gen !== micGen) return;                   // parou, saiu ou trocou de conversa: descarta
-  if (!blob) { addError('Não ouvi nada. Toque no microfone e fale de novo.'); return; }
+  if (!blob) { if (!auto) addError('Não ouvi nada. Toque no microfone e fale de novo.'); return; }
 
   const wait = el('div', 'via');
   wait.insertAdjacentHTML('afterbegin', icon('mic'));
   wait.appendChild(el('span', '', 'transcrevendo...'));
   chatLog().appendChild(wait);
   scrollDown();
+  transcribing = true;
   try {
     const { text, unclear } = await transcribe(blob);
+    transcribing = false;
     wait.remove();
     if (gen !== micGen) return;
     if (!text) { addError('Não consegui entender. Tente falar de novo, um pouco mais perto do microfone.'); return; }
     sendUserText(text, true, unclear);
   } catch (err) {
+    transcribing = false;
     wait.remove();
     addError('Erro: ' + err.message);
+  }
+}
+
+// ---------- Modo fala ----------
+// A cena com um botão de microfone grande. Ao gravar, o botão fica verde piscando com "FALE".
+// Com "Automático" ligado, o microfone abre sozinho quando a família termina de falar (como uma ligação).
+const micReady = () => Boolean(cfg().voiceReady && micSupported());
+const speakAllowed = () => micReady() && !isText();
+const turnBased = () => Boolean(current && (current.kind === 'person' || isClinic()));
+
+function applySpeakMode() {
+  const can = speakAllowed();
+  const on = speakOn && can;
+  $('conv-live').classList.toggle('speak-mode', on);
+  $('speak-panel').hidden = !on;
+  $('speak-toggle').hidden = !can;
+  $('speak-toggle').classList.toggle('on', on);
+  $('speak-toggle').setAttribute('aria-pressed', String(on));
+  $('speak-auto').checked = settings.get().autoListen === true;
+  applyStageVisibility();
+  if (on) { idleSince = Date.now(); speakTick(); }
+}
+
+function speakTick() {
+  if (!speakOn || !current || $('speak-panel').hidden) return;
+  const state = speakState({
+    recording: Boolean(mic) || micStarting,
+    transcribing,
+    thinking: Boolean(chatLog().querySelector('.typing-row')),
+    speaking: audioPlaying() || Boolean(clinic && clinic.busy > 0),
+  });
+  const panel = $('speak-panel');
+  if (panel.dataset.state !== state) {
+    panel.dataset.state = state;
+    $('speak-big').textContent = SPEAK_TEXT[state].big;
+    $('speak-hint').textContent = SPEAK_TEXT[state].hint;
+    $('speak-mic').disabled = state !== 'idle' && state !== 'listening';
+    $('stage').classList.toggle('is-thinking', state === 'thinking' || state === 'transcribing');
+  }
+  if (state !== 'idle') idleSince = Date.now();
+  if (shouldAutoListen({ auto: settings.get().autoListen === true, state, turnBased: turnBased(), entries: history.length, lastAutoEntries, micReady: micReady(), idleMs: Date.now() - idleSince })) {
+    lastAutoEntries = history.length;
+    onMicClick({ auto: true });
   }
 }
 
@@ -749,7 +801,7 @@ function paintSuggest() {
 }
 
 function applyStageVisibility() {
-  const hidden = settings.get().stageHidden === true || isText();   // no WhatsApp não há cena
+  const hidden = (settings.get().stageHidden === true && !speakOn) || isText();   // no WhatsApp não há cena; no Modo fala a cena sempre aparece
   $('stage').hidden = hidden;
   $('stage-toggle').classList.toggle('off', hidden);
   $('stage-toggle').setAttribute('aria-pressed', String(!hidden));
@@ -781,7 +833,12 @@ export function initChat() {
   });
   $('cta').addEventListener('click', () => selected && openConversation(selected));
   $('back').addEventListener('click', leaveConversation);
-  $('mic').addEventListener('click', onMicClick);
+  $('mic').addEventListener('click', () => onMicClick());
+  $('speak-mic').addEventListener('click', () => onMicClick());
+  $('speak-toggle').addEventListener('click', () => { speakOn = !speakOn; settings.save({ speakMode: speakOn }); applySpeakMode(); });
+  $('speak-auto').addEventListener('change', (e) => { settings.save({ autoListen: e.target.checked }); idleSince = Date.now(); });
+  speakOn = settings.get().speakMode === true;
+  setInterval(speakTick, 250);
   $('phrases-btn').addEventListener('click', () => ($('phrases-sheet').hidden ? openPhrases() : closePhrases()));
   $('phrases-close').addEventListener('click', closePhrases);
   $('stage-toggle').addEventListener('click', () => { settings.save({ stageHidden: settings.get().stageHidden !== true }); applyStageVisibility(); });
@@ -812,5 +869,6 @@ export function chatReady() {
     $('mic').disabled = true;
     $('mic').title = !cfg().voiceReady ? 'O microfone precisa da chave do Deepgram no .env' : 'Seu navegador não consegue gravar áudio.';
   }
+  applySpeakMode();
   renderContacts();
 }
