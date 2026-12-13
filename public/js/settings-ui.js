@@ -4,6 +4,7 @@ import { app } from './app-state.js';
 import { profile, settings } from './store.js';
 import { LEVELS, levelOrDefault } from './levels.js';
 import { isSoundOn } from './sfx-spec.js';
+import { currentAdvice, onInstallChange, promptInstall } from './pwa.js';
 
 const GOALS = [
   { id: 'consultorio', label: 'Consultório' },
@@ -27,6 +28,11 @@ function draw() {
   $('set-level-hint').textContent = LEVELS.find((l) => l.id === draft.level).desc;
 }
 
+function drawInstall(a = currentAdvice()) {
+  $('install-text').textContent = a.state === 'installed' ? 'O Say Ahh já está instalado neste aparelho.' : (a.text || 'Instale o Say Ahh para abrir em tela cheia, como um app.');
+  $('install-btn').hidden = !a.button;
+}
+
 export function openSettings() {
   const p = profile.get();
   const s = settings.get();
@@ -38,10 +44,14 @@ export function openSettings() {
   $('soundOn').checked = isSoundOn(s);
   $('autoSuggest').checked = s.autoSuggest === true;
   draw();
+  drawInstall();
+  $('app-version').textContent = `Versão ${app.cfg.version || 'dev'}`;
   $('settings').showModal();
 }
 
 export function initSettings() {
+  onInstallChange(drawInstall);
+  $('install-btn').addEventListener('click', () => promptInstall());
   $('cancelSettings').addEventListener('click', () => $('settings').close());
   $('saveSettings').addEventListener('click', () => {
     const name = $('set-name').value.trim();

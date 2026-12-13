@@ -106,3 +106,45 @@ test('/img só serve arquivos do cache com nome numérico', async () => {
     await app.stop();
   }
 });
+
+// ---------- voz em fluxo (/api/speak-stream) ----------
+import { startFake as startFakeDg } from './helpers.js';
+
+test('voz em fluxo: manda o áudio em pedaços, com o tom no cabeçalho e a duração ajustada ao nível', async () => {
+  const pcm = Buffer.alloc(48000);                               // 1 s de áudio a 24 kHz
+  for (let i = 0; i < 24000; i++) pcm.writeInt16LE(Math.round(9000 * Math.sin(i / 11)), i * 2);
+  const seen = {};
+  const dg = await startFakeDg((req, res) => {
+    seen.url = req.url;
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+    for (let i = 0; i < pcm.length; i += 7001) res.write(pcm.subarray(i, i + 7001));   // pedaços com tamanho ímpar de propósito
+    res.end();
+  });
+  const app = await startApp({ DEEPGRAM_API_KEY: 'dg-test-key-1234567890', DEEPGRAM_URL: dg.url });
+  try {
+    const r = await postJson(app.base + '/api/speak-stream', { speaker: 'alex', text: 'Hello there', level: 'beginner' });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('x-sample-rate'), '24000');
+    assert.equal(r.headers.get('x-playback-rate'), '1.1');
+    assert.match(seen.url, /container=none/);
+    const body = Buffer.from(await r.arrayBuffer());
+    assert.equal(body.length % 2, 0);
+    const seconds = body.length / 2 / 24000;
+    assert.ok(seconds > 1.2 && seconds < 1.3, `duração ${seconds}`);      // 1 s x (1,1 / 0,88) = 1,25 s
+    const adv = await postJson(app.base + '/api/speak-stream', { speaker: 'tutor', text: 'Hello', level: 'intermediate' });
+    assert.equal(adv.headers.get('x-playback-rate'), '1');
+    assert.equal(Buffer.from(await adv.arrayBuffer()).length, pcm.length);  // tom 1 e ritmo 1: passa direto
+  } finally { await app.stop(); await dg.stop(); }
+});
+
+test('voz em fluxo: erros viram JSON antes de começar o áudio', async () => {
+  const app = await startApp({});   // sem chave da voz
+  try {
+    assert.equal((await postJson(app.base + '/api/speak-stream', { speaker: 'alex', text: 'Hi' })).status, 503);
+    const withKey = await startApp({ DEEPGRAM_API_KEY: 'dg-test-key-1234567890' });
+    try {
+      assert.equal((await postJson(withKey.base + '/api/speak-stream', { speaker: 'ninguem', text: 'Hi' })).status, 400);
+      assert.equal((await postJson(withKey.base + '/api/speak-stream', { speaker: 'alex', text: '   ' })).status, 400);
+    } finally { await withKey.stop(); }
+  } finally { await app.stop(); }
+});

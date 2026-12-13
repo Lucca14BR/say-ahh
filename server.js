@@ -9,20 +9,25 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { transcript as buildTranscript, buildClinicPrompt, normalizeClinicTurn, lastFamilySpeaker, canNarrate, retryIfEmpty } from './lib/clinic.js';
 import { createPexels, cleanQuery } from './lib/pexels.js';
-import { levelOrDefault, buildTutorSystem } from './lib/levels.js';
+import { levelOrDefault, buildTutorSystem, tutorSceneLine } from './lib/levels.js';
 import { buildHomePrompt } from './lib/home.js';
 import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
 import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
 import { buildSuggestPrompt, normalizeSuggestions } from './lib/suggest.js';
 import { shiftWavPitch } from './lib/wav.js';
+import { createStretcher, int16ToFloat, floatToInt16 } from './lib/stretch.js';
+import { rateFor } from './public/js/levels.js';
 import { isAuthorized } from './lib/auth.js';
+import { callerCast } from './public/clinic.js';
+import { appVersion } from './lib/version.js';
 import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
 // Senha de acesso opcional: no Render, crie a variável ACCESS_PASSWORD. Sem ela o app fica aberto (uso local).
 const ACCESS_PASSWORD = (process.env.ACCESS_PASSWORD || '').trim();
+const APP_VERSION = appVersion();
 const API_KEY = process.env.GEMINI_API_KEY;
 const isPlaceholder = (v) => !v || v.startsWith('cole_sua_chave');
 
@@ -118,11 +123,13 @@ async function pickNextLine(familyIds, history, model, level) {
 }
 
 // Diretor do cenário "consulta": a família responde à Dra.; devolve também narração, busca de foto e fim de rodada.
-async function pickClinicLine(members, history, { topic, nudge, withImages, shownImages, level }, model) {
+const cleanMode = (m) => (m === 'phone' || m === 'text' ? m : 'visit');
+
+async function pickClinicLine(members, history, { topic, nudge, withImages, shownImages, level, mode = 'visit' }, model) {
   const lastSpeaker = lastFamilySpeaker(history, members);
-  const allowNarration = canNarrate(history, members);   // a narração é rara: regra no código, não só no prompt
+  const allowNarration = mode === 'visit' && canNarrate(history, members);   // a narração é rara (e só na visita): regra no código, não só no prompt
   const { system, contents } = buildClinicPrompt({
-    members, characters: CHARACTERS, history, topic, nudge, withImages, allowNarration, shownImages, level,
+    members, characters: CHARACTERS, history, topic, nudge, withImages, allowNarration, shownImages, level, mode,
   });
   return retryIfEmpty(async () => {
     const response = await ai.models.generateContent({
@@ -139,8 +146,9 @@ async function pickClinicLine(members, history, { topic, nudge, withImages, show
 // Tutor: corrige UMA mensagem da Dra. Patrícia (gramática e vocabulário). O texto do prompt está em lib/levels.js.
 // Ele NÃO julga pronúncia: um teste mostrou que a IA escutando o áudio inventa dicas. O sinal de
 // pronúncia que o app mostra vem do Deepgram (confiança por palavra), não do tutor.
-async function tutorReview({ text, spoken, unclear, familyLine, level }, model) {
+async function tutorReview({ text, spoken, unclear, familyLine, level, scene }, model) {
   const lines = [
+    ...(scene ? [scene] : []),
     `Her message: "${text}"`,
     `How she gave it: ${spoken ? 'spoken (text from speech recognition)' : 'typed'}`,
   ];
@@ -263,7 +271,8 @@ async function readBody(req) {
 // ---------- rotas ----------
 // POST /api/line: devolve só a próxima fala (texto), para o áudio começar rápido.
 async function handleLine(req, res) {
-  const { family = 'mae-pai-filho', history = [], textModel, scenario, topic, nudge, shownImages, level } = await readBody(req);
+  const { family = 'mae-pai-filho', history = [], textModel, scenario, topic, nudge, shownImages, level, mode: rawMode } = await readBody(req);
+  const mode = cleanMode(rawMode);
   const lvl = levelOrDefault(level);
   const preset = PRESETS[family];
   if (!preset) return sendJson(res, 400, { error: 'Composição desconhecida.' });
@@ -274,13 +283,51 @@ async function handleLine(req, res) {
     if (preset.kind !== 'family') return sendJson(res, 400, { error: 'A consulta só existe para famílias.' });
     // Buscas de foto que a tela já mostrou (só as últimas, limpas): a IA não repete o assunto.
     const shown = (Array.isArray(shownImages) ? shownImages : []).slice(-6).map(cleanQuery).filter(Boolean);
-    const opts = { topic: String(topic || '').slice(0, 200), nudge: nudge === true, withImages: pexels.enabled, shownImages: shown, level: lvl };
-    const turn = await withModelFallback(chosen, TEXT_MODELS, (m) => pickClinicLine(preset.members, history, opts, m));
+    const opts = { topic: String(topic || '').slice(0, 200), nudge: nudge === true, withImages: pexels.enabled && mode === 'visit', shownImages: shown, level: lvl, mode };
+    const cast = callerCast(preset.members, mode);
+    const turn = await withModelFallback(chosen, TEXT_MODELS, (m) => pickClinicLine(cast, history, opts, m));
     return sendJson(res, 200, { ...turn, name: CHARACTERS[turn.speaker].name });
   }
 
   const { speaker, line } = await withModelFallback(chosen, TEXT_MODELS, (m) => pickNextLine(preset.members, history, m, lvl));
   sendJson(res, 200, { speaker, name: CHARACTERS[speaker].name, line });
+}
+
+// POST /api/speak-stream: a mesma fala, mas o áudio (PCM 16 bits, 24 kHz) sai em pedaços assim que o Deepgram começa a mandar.
+// O ritmo do nível é feito aqui (alongando sem mudar o tom); o navegador toca com X-Playback-Rate = tom do personagem.
+async function handleSpeakStream(req, res) {
+  const { speaker, text, level } = await readBody(req);
+  const who = speaker === 'tutor' ? TUTOR_VOICE : speaker === 'narrator' ? NARRATOR_VOICE : CHARACTERS[speaker];
+  if (!who) return sendJson(res, 400, { error: 'Personagem desconhecido.' });
+  const clean = String(text || '').trim().slice(0, 1000);
+  if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
+  if (!DG_ON) return sendJson(res, 503, { error: 'Falta a chave da voz. Coloque DEEPGRAM_API_KEY no arquivo .env e reinicie.' });
+  const params = new URLSearchParams({ model: who.voice, encoding: 'linear16', container: 'none', sample_rate: '24000', mip_opt_out: 'true' });
+  const upstream = await withRetry(async () => {
+    const r = await fetch(`${DG_URL}/v1/speak?${params}`, { method: 'POST', headers: { Authorization: `Token ${DG_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: clean }) });
+    if (!r.ok) throw new VoiceError(r.status, (await r.text()).slice(0, 200));
+    return r;
+  });
+  const pitch = who.pitch || 1;
+  const alpha = 1 / rateFor(levelOrDefault(level), pitch);   // >1 = mais devagar
+  const stretcher = Math.abs(alpha - 1) < 0.005 ? null : createStretcher(alpha);
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Sample-Rate': '24000', 'X-Playback-Rate': String(pitch) });
+  const reader = upstream.body.getReader();
+  req.on('close', () => { reader.cancel().catch(() => {}); });
+  let carry = Buffer.alloc(0);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      let buf = carry.length ? Buffer.concat([carry, Buffer.from(value)]) : Buffer.from(value);
+      if (buf.length % 2) { carry = buf.subarray(buf.length - 1); buf = buf.subarray(0, buf.length - 1); } else carry = Buffer.alloc(0);
+      if (!buf.length) continue;
+      const out = stretcher ? floatToInt16(stretcher.push(int16ToFloat(buf))) : buf;
+      if (out.length && !res.write(out)) await new Promise((ok) => res.once('drain', ok));
+    }
+    if (stretcher) { const tail = floatToInt16(stretcher.flush()); if (tail.length) res.write(tail); }
+    res.end();
+  } catch { res.destroy(); }
 }
 
 // POST /api/speak: gera o áudio de uma fala com a voz do personagem (ou do tutor).
@@ -309,7 +356,8 @@ async function handleTranscribe(req, res) {
 
 // POST /api/tutor: corrige a mensagem da usuária (gramática e vocabulário).
 async function handleTutor(req, res) {
-  const { text, spoken, unclear, familyLine, textModel, level } = await readBody(req);
+  const { text, spoken, unclear, familyLine, textModel, level, scenario, members, mode } = await readBody(req);
+  const names = (Array.isArray(members) ? members : []).map((id) => CHARACTERS[id]?.name).filter(Boolean);
   const clean = String(text || '').trim().slice(0, 500);
   if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
   const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
@@ -319,6 +367,7 @@ async function handleTutor(req, res) {
     unclear: Array.isArray(unclear) ? unclear.slice(0, 3).map((w) => String(w).slice(0, 30)) : [],
     familyLine: String(familyLine || '').slice(0, 300),
     level: levelOrDefault(level),
+    scene: tutorSceneLine(scenario, names, cleanMode(mode)),
   }, m));
   sendJson(res, 200, feedback);
 }
@@ -336,13 +385,13 @@ async function askJson(model, { system, contents }) {
 
 // POST /api/suggest: o tutor sugere 2 ou 3 frases que a Dra. pode dizer agora.
 async function handleSuggest(req, res) {
-  const { history, scenario, topic, level, textModel, members } = await readBody(req);
+  const { history, scenario, topic, level, textModel, members, mode } = await readBody(req);
   const messages = cleanHistory(history, Object.keys(CHARACTERS));
   const family = Array.isArray(members) ? members.filter((m) => m in CHARACTERS) : [];
   const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
   const prompt = buildSuggestPrompt({
     history: messages, characters: CHARACTERS, members: family, scenario: scenario === 'clinic' ? 'clinic' : 'home',
-    topic: String(topic || ''), level: levelOrDefault(level),
+    topic: String(topic || ''), level: levelOrDefault(level), mode: cleanMode(mode),
   });
   const suggestions = await withModelFallback(chosen, TEXT_MODELS, async (m) => normalizeSuggestions(await askJson(m, prompt)));
   sendJson(res, 200, { suggestions });
@@ -417,7 +466,7 @@ function friendlyError(err) {
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -428,6 +477,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && req.url === '/api/line') return await handleLine(req, res);
     if (req.method === 'POST' && req.url === '/api/speak') return await handleSpeak(req, res);
+    if (req.method === 'POST' && req.url === '/api/speak-stream') return await handleSpeakStream(req, res);
     if (req.method === 'POST' && req.url === '/api/transcribe') return await handleTranscribe(req, res);
     if (req.method === 'POST' && req.url === '/api/tutor') return await handleTutor(req, res);
     if (req.method === 'POST' && req.url === '/api/suggest') return await handleSuggest(req, res);
@@ -447,6 +497,7 @@ const server = http.createServer(async (req, res) => {
         families: all.filter((p) => p.kind === 'family'),
         people: all.filter((p) => p.kind === 'person'),
         textModels: TEXT_MODELS,
+        version: APP_VERSION,
         voiceReady: DG_ON,
         imagesReady: pexels.enabled,
         nudgeSeconds: NUDGE_SECONDS,

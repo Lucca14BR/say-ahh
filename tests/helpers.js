@@ -31,7 +31,7 @@ async function freePort() {
 export async function startApp(env = {}) {
   const port = await freePort();
   const clean = { ...process.env };
-  for (const k of Object.keys(clean)) if (/^(GEMINI|DEEPGRAM|PEXELS|NUDGE|IMAGE_CACHE|ACCESS_PASSWORD)/.test(k)) delete clean[k];
+  for (const k of Object.keys(clean)) if (/^(GEMINI|DEEPGRAM|PEXELS|NUDGE|IMAGE_CACHE|ACCESS_PASSWORD|RENDER_GIT_COMMIT)/.test(k)) delete clean[k];
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
     env: { ...clean, PORT: String(port), GEMINI_API_KEY: 'test-key', ...env },

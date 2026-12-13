@@ -4,6 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#2f6fe4">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Say Ahh">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <title>Say Ahh</title>
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/app.css">
@@ -132,6 +139,7 @@
                   <span><strong id="chat-name">—</strong><span class="chat-caption"><i class="dot" id="live-dot"></i><span id="chat-sub">pausado</span></span></span>
                 </div>
                 <div class="chat-actions">
+                  <button id="speak-toggle" class="stage-toggle speak-toggle" type="button" aria-pressed="false" title="Modo fala: a cena com um microfone grande" hidden><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-mic"/></svg><span>Modo fala</span></button>
                   <button id="stage-toggle" class="stage-toggle" type="button" aria-pressed="true" title="Mostrar ou esconder a cena"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-smile"/></svg><span>Cena</span></button>
                   <button id="toggle" class="toggle-btn" type="button"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-play"/></svg><span>Iniciar</span></button>
                 </div>
@@ -145,6 +153,11 @@
                 <div class="sheet-foot">Toque na frase para colocar no campo de mensagem. Toque no alto-falante para ouvir.</div>
               </div>
               <div class="suggest-strip" id="suggest-strip" hidden></div>
+              <div class="speak-panel" id="speak-panel" data-state="idle" hidden>
+                <button type="button" id="speak-mic" class="speak-mic" aria-label="Falar em inglês"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-mic"/></svg><span id="speak-big">Toque e fale</span></button>
+                <p class="speak-hint" id="speak-hint" aria-live="polite">Sua vez de responder em inglês</p>
+                <label class="speak-auto"><input type="checkbox" id="speak-auto"><span>Automático: o microfone abre sozinho depois que eles falam</span></label>
+              </div>
               <form class="text-dock" id="form">
                 <button type="button" id="mic" title="Falar em inglês" aria-label="Falar em inglês"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-mic"/></svg></button>
                 <button type="button" id="phrases-btn" class="help-btn" title="Frases úteis"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-life-buoy"/></svg><span>Preciso de ajuda</span></button>
@@ -202,12 +215,21 @@
     <div class="hint">Depois de cada fala da família, o tutor sugere o que você pode dizer. Desligado, as sugestões ficam em "Preciso de ajuda" > "Agora".</div>
     <label class="opt"><input type="checkbox" id="tutorOn"> Tutor ao vivo</label>
     <div class="hint">Depois de cada mensagem sua, mostra uma correção curta de gramática, em português.</div>
+    <div class="field-label">Instalar no celular</div>
+    <div class="install-box" id="install-box">
+      <p id="install-text"></p>
+      <button type="button" class="install-btn" id="install-btn" hidden>Instalar app</button>
+    </div>
+    <div class="hint" id="app-version"></div>
     <p class="credit">Fotos fornecidas por <a href="https://www.pexels.com/" target="_blank" rel="noopener">Pexels</a></p>
     <div class="btns">
       <button id="cancelSettings" type="button">Cancelar</button>
       <button id="saveSettings" type="button">Salvar</button>
     </div>
   </dialog>
+
+  <!-- ===== Revisar (cartões) ===== -->
+  <dialog id="review-dialog" aria-label="Revisar cartões"></dialog>
 
   <!-- ===== Resumo da conversa ===== -->
   <dialog id="summary" aria-labelledby="summary-title"></dialog>

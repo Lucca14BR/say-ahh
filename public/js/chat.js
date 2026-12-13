@@ -3,16 +3,17 @@
 import { $, el, icon } from './dom.js';
 import { post } from './api.js';
 import { app } from './app-state.js';
-import { profile, settings, progress, history as store } from './store.js';
+import { profile, settings, progress, history as store, review } from './store.js';
 import { MIN_MESSAGES_FOR_XP } from './progress.js';
-import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe } from './voice.js';
+import { speakState, SPEAK_TEXT, shouldAutoListen } from './speak-mode.js';
+import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe, openStream, streamSupported } from './voice.js';
 import { CHAR_UI, addFamilyBubble, addUserBubble, addNarration, addPhoto } from './bubbles.js';
-import { SCENARIOS, scenarioById } from './scenarios.js';
+import { SCENARIOS, scenarioById, scenarioMode } from './scenarios.js';
 import { PHRASE_GROUPS } from './phrases.js';
 import { openSummary } from './summary-ui.js';
 import { addFamilyIntro } from './story.js';
 import { mountStage, stageSay, stageNarrate, stageStop } from './stage.js';
-import { CLINIC, openingLine, shouldShowImage, roundContinues, canNudge, createNudgeTimer } from '/clinic.js';
+import { CLINIC, openingLine, callerCast, shouldShowImage, roundContinues, canNudge, createNudgeTimer } from '/clinic.js';
 
 const PARENT_ROLES = ['mãe', 'pai'];
 
@@ -27,11 +28,17 @@ let clinic = null;              // estado da consulta aberta
 let mic = null;                 // gravação em andamento
 let micStarting = false;
 let loop = 0;                   // identifica o laço da conversa em casa: um laço velho nunca mexe na conversa nova
+let transcribing = false;       // o servidor está transformando a voz em texto
+let speakOn = false;            // Modo fala ligado
+let idleSince = Date.now();     // desde quando a conversa está esperando a usuária
+let lastAutoEntries = -1;       // tamanho do histórico na última vez que o microfone abriu sozinho
 let micGen = 0;                 // sobe quando a conversa para: gravação em andamento é descartada
 
 const cfg = () => app.cfg;
 const level = () => profile.get().level;
 const isClinic = () => Boolean(current && current.scenario === 'clinic');
+const modeNow = () => (current?.mode || 'visit');
+const isText = () => modeNow() === 'text';
 const chatLog = () => $('chat-log');
 const scrollDown = () => { const c = chatLog(); c.scrollTop = c.scrollHeight; };
 const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -61,7 +68,7 @@ function scenarioLabel(kind) {
 // ---------- chamadas ao servidor ----------
 const startLine = (extra = {}) => post('/api/line', {
   family: current.id, history: history.slice(), textModel: settings.get().textModel,
-  scenario: current.scenario, topic: currentTopic(), shownImages: clinic?.shown || [], level: level(), ...extra,
+  scenario: current.scenario, mode: modeNow(), topic: currentTopic(), shownImages: clinic?.shown || [], level: level(), ...extra,
 });
 
 function pushEntry(speaker, text) {
@@ -214,9 +221,14 @@ function fail(err) {
 const charPitch = (speaker) => cfg().characters[speaker]?.pitch || 1;
 
 // Sem a chave do Deepgram a conversa segue só em texto: nenhuma fala é pedida e há uma pausa para ler.
-const speakReq = (speaker, text) => (cfg().voiceReady ? post('/api/speak', { speaker, text }).then((d) => d.audio) : Promise.resolve(null));
-const readPause = (text) => new Promise((r) => setTimeout(r, 900 + String(text).length * 35));
-const playAudio = (audio, node, rate, text) => (audio ? playWav(audio, node, { pitch: rate, level: level() }) : readPause(text));
+// Pede a voz da fala. Com voz em fluxo a promessa resolve assim que o primeiro pedaço chega; se falhar, cai na voz completa.
+const speakReq = (speaker, text) => {
+  if (!cfg().voiceReady || isText()) return Promise.resolve(null);
+  const whole = () => post('/api/speak', { speaker, text }).then((d) => d.audio);
+  return streamSupported() ? openStream(speaker, text, level()).catch(whole) : whole();
+};
+const readPause = (text) => new Promise((r) => setTimeout(r, isText() ? 500 + String(text).length * 12 : 900 + String(text).length * 35));
+const playAudio = (audio, node, rate, text) => (audio ? (typeof audio === 'string' ? playWav(audio, node, { pitch: rate, level: level() }) : audio.play(node)) : readPause(text));
 
 // ---------- conversa: lógica ----------
 // Em família, enquanto uma fala toca, a próxima já é pedida: a conversa flui quase sem pausa.
@@ -279,6 +291,7 @@ function sendUserText(text, fromMic = false, unclear = []) {
   if (!clean || !current) return;
   const familyLine = lastFamilyLine();
   pushEntry('user', clean);
+  lastAutoEntries = history.length;   // o automático só volta quando chegar uma fala nova da família
   resetSuggest();
   session.userMessages++;
   const { slot } = addUserBubble(chatLog(), clean, { fromMic, unclear, onHear: playTutor });
@@ -327,11 +340,12 @@ async function runTutor(text, familyLine, slot, spoken, unclear) {
   if (settings.get().tutor === false) return;   // ligado por padrão
   const s = session;
   try {
-    const fb = await post('/api/tutor', { text, familyLine, spoken, unclear, textModel: settings.get().textModel, level: level() });
+    const fb = await post('/api/tutor', { text, familyLine, spoken, unclear, textModel: settings.get().textModel, level: level(), scenario: current?.scenario, members: current?.members, mode: modeNow() });
     renderTutor(slot, fb);
     scrollDown();
     if (!fb.ok && (fb.corrected || fb.tip) && s) {
       s.corrections.push({ original: text, corrected: fb.corrected || '', tip: fb.tip || '' });
+      review.addFix({ original: text, corrected: fb.corrected || '', tip: fb.tip || '' });
       if (s.id) store.update(s.id, { corrections: s.corrections });
     }
   } catch (err) { console.warn('Tutor indisponível:', err.message); }
@@ -367,7 +381,7 @@ function openClinic() {
   running = true;
   updateToggle();
   const c = clinic;
-  const text = openingLine(current.members.map((m) => cfg().characters[m].name));
+  const text = openingLine(current.members.map((m) => cfg().characters[m].name), modeNow());
   pushEntry('narrator', stripStars(text));
   c.busy++;
   const sessionNo = c.session;
@@ -381,6 +395,7 @@ function openClinic() {
     } catch (err) { if (alive()) fail(err); }
   })();
   c.playing.then(() => { c.busy = Math.max(0, c.busy - 1); if (clinic === c) armNudge(); });
+  if (modeNow() === 'text') answerClinic();   // no WhatsApp o paciente escreve primeiro, como numa mensagem que chega
 }
 
 // "Iniciar" depois de pausar: não repete nada, só recomeça a contagem.
@@ -534,7 +549,7 @@ function finishSession({ show }) {
   openSummary({
     data: { id: s.id, title: current.label + ' — ' + current.scenarioLabel, userMessages: s.userMessages, corrections: s.corrections, expressions: s.expressions, xpGained: s.xpGained || 0, tutorOn: settings.get().tutor !== false },
     loadExpressions: s.expressions.length ? null : fetchExpressions,
-    onExpressions: (list) => { s.expressions = list; if (s.id) store.update(s.id, { expressions: list }); },
+    onExpressions: (list) => { s.expressions = list; list.forEach((x) => review.addExpression(x)); if (s.id) store.update(s.id, { expressions: list }); },
   });
 }
 
@@ -548,17 +563,18 @@ function showConv(open) {
 function openConversation(p) {
   if (current) { stopConversation(); finishSession({ show: false }); }
   const kind = p.kind === 'family' ? scenarioKind() : 'home';
-  current = { ...p, scenario: kind, scenarioLabel: p.kind === 'family' ? scenarioLabel(kind) : 'Conversa' };
+  const mode = kind === 'clinic' ? scenarioMode(settings.get().scenarioId) : 'visit';
+  current = { ...p, scenario: kind, mode, members: callerCast(p.members, mode), scenarioLabel: p.kind === 'family' ? scenarioLabel(kind) : 'Conversa' };
   clinic = null; history = []; log = [];
   session = { id: null, userMessages: 0, corrections: [], expressions: [], savedLen: -1, shownLen: -1, counted: false, xpGained: 0 };
   chatLog().replaceChildren(el('div', 'day', 'Hoje'));
-  addFamilyIntro(chatLog(), cfg(), p.members, kind);
-  mountStage(kind, p.members, cfg());
-  applyStageVisibility();
+  addFamilyIntro(chatLog(), cfg(), current.members, kind, mode);
+  mountStage(kind, current.members, cfg());
+  applySpeakMode();
   resetSuggest();
   $('chat-name').textContent = p.label;
-  $('chat-sub').textContent = names(p.members);
-  $('chat-group').innerHTML = p.members.map((m) => `<svg><use href="#${CHAR_UI[m].av}"/></svg>`).join('');
+  $('chat-sub').textContent = names(current.members);
+  $('chat-group').innerHTML = current.members.map((m) => `<svg><use href="#${CHAR_UI[m].av}"/></svg>`).join('');
   closePhrases();
   showConv(true);
   updateToggle();
@@ -591,13 +607,13 @@ export function startChat(kind) {
 }
 
 // ---------- microfone ----------
-async function onMicClick() {
+async function onMicClick({ auto = false } = {}) {
   if (!current || micStarting) return;
   if (mic) { mic.stop(); return; }
   micStarting = true;
   const gen = micGen;
   let ctl;
-  try { ctl = await startRecording(); }
+  try { ctl = await startRecording(auto ? { silenceMs: 1000 } : undefined); }
   catch { addError('Não consegui usar o microfone. Permita o acesso nas configurações do navegador.'); return; }
   finally { micStarting = false; }
   if (gen !== micGen) { ctl.stop(); return; }   // a conversa acabou enquanto o navegador pedia permissão
@@ -607,22 +623,68 @@ async function onMicClick() {
   mic = null;
   $('mic').classList.remove('listening');
   if (gen !== micGen) return;                   // parou, saiu ou trocou de conversa: descarta
-  if (!blob) { addError('Não ouvi nada. Toque no microfone e fale de novo.'); return; }
+  if (!blob) { if (!auto) addError('Não ouvi nada. Toque no microfone e fale de novo.'); return; }
 
   const wait = el('div', 'via');
   wait.insertAdjacentHTML('afterbegin', icon('mic'));
   wait.appendChild(el('span', '', 'transcrevendo...'));
   chatLog().appendChild(wait);
   scrollDown();
+  transcribing = true;
   try {
     const { text, unclear } = await transcribe(blob);
+    transcribing = false;
     wait.remove();
     if (gen !== micGen) return;
     if (!text) { addError('Não consegui entender. Tente falar de novo, um pouco mais perto do microfone.'); return; }
     sendUserText(text, true, unclear);
   } catch (err) {
+    transcribing = false;
     wait.remove();
     addError('Erro: ' + err.message);
+  }
+}
+
+// ---------- Modo fala ----------
+// A cena com um botão de microfone grande. Ao gravar, o botão fica verde piscando com "FALE".
+// Com "Automático" ligado, o microfone abre sozinho quando a família termina de falar (como uma ligação).
+const micReady = () => Boolean(cfg().voiceReady && micSupported());
+const speakAllowed = () => micReady() && !isText();
+const turnBased = () => Boolean(current && (current.kind === 'person' || isClinic()));
+
+function applySpeakMode() {
+  const can = speakAllowed();
+  const on = speakOn && can;
+  $('conv-live').classList.toggle('speak-mode', on);
+  $('speak-panel').hidden = !on;
+  $('speak-toggle').hidden = !can;
+  $('speak-toggle').classList.toggle('on', on);
+  $('speak-toggle').setAttribute('aria-pressed', String(on));
+  $('speak-auto').checked = settings.get().autoListen === true;
+  applyStageVisibility();
+  if (on) { idleSince = Date.now(); speakTick(); }
+}
+
+function speakTick() {
+  if (!speakOn || !current || $('speak-panel').hidden) return;
+  const state = speakState({
+    recording: Boolean(mic) || micStarting,
+    transcribing,
+    thinking: Boolean(chatLog().querySelector('.typing-row')),
+    speaking: audioPlaying() || Boolean(clinic && clinic.busy > 0),
+  });
+  const panel = $('speak-panel');
+  if (panel.dataset.state !== state) {
+    panel.dataset.state = state;
+    $('speak-big').textContent = SPEAK_TEXT[state].big;
+    $('speak-hint').textContent = SPEAK_TEXT[state].hint;
+    $('speak-mic').disabled = state !== 'idle' && state !== 'listening';
+    $('stage').classList.toggle('is-thinking', state === 'thinking' || state === 'transcribing');
+  }
+  if (state !== 'idle') idleSince = Date.now();
+  if (shouldAutoListen({ auto: settings.get().autoListen === true, state, turnBased: turnBased(), entries: history.length, lastAutoEntries, micReady: micReady(), idleMs: Date.now() - idleSince })) {
+    lastAutoEntries = history.length;
+    onMicClick({ auto: true });
   }
 }
 
@@ -674,7 +736,7 @@ async function loadSuggestions() {
   paintSuggest();
   try {
     const { suggestions } = await post('/api/suggest', {
-      history: history.slice(-12), scenario: current.scenario, topic: currentTopic(), level: level(),
+      history: history.slice(-12), scenario: current.scenario, mode: modeNow(), topic: currentTopic(), level: level(),
       textModel: settings.get().textModel, members: current.members,
     });
     if (gen !== suggestGen) return;
@@ -739,7 +801,7 @@ function paintSuggest() {
 }
 
 function applyStageVisibility() {
-  const hidden = settings.get().stageHidden === true;
+  const hidden = (settings.get().stageHidden === true && !speakOn) || isText();   // no WhatsApp não há cena; no Modo fala a cena sempre aparece
   $('stage').hidden = hidden;
   $('stage-toggle').classList.toggle('off', hidden);
   $('stage-toggle').setAttribute('aria-pressed', String(!hidden));
@@ -771,7 +833,12 @@ export function initChat() {
   });
   $('cta').addEventListener('click', () => selected && openConversation(selected));
   $('back').addEventListener('click', leaveConversation);
-  $('mic').addEventListener('click', onMicClick);
+  $('mic').addEventListener('click', () => onMicClick());
+  $('speak-mic').addEventListener('click', () => onMicClick());
+  $('speak-toggle').addEventListener('click', () => { speakOn = !speakOn; settings.save({ speakMode: speakOn }); applySpeakMode(); });
+  $('speak-auto').addEventListener('change', (e) => { settings.save({ autoListen: e.target.checked }); idleSince = Date.now(); });
+  speakOn = settings.get().speakMode === true;
+  setInterval(speakTick, 250);
   $('phrases-btn').addEventListener('click', () => ($('phrases-sheet').hidden ? openPhrases() : closePhrases()));
   $('phrases-close').addEventListener('click', closePhrases);
   $('stage-toggle').addEventListener('click', () => { settings.save({ stageHidden: settings.get().stageHidden !== true }); applyStageVisibility(); });
@@ -802,5 +869,6 @@ export function chatReady() {
     $('mic').disabled = true;
     $('mic').title = !cfg().voiceReady ? 'O microfone precisa da chave do Deepgram no .env' : 'Seu navegador não consegue gravar áudio.';
   }
+  applySpeakMode();
   renderContacts();
 }

@@ -8,8 +8,16 @@ export function joinNames(names) {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] || '');
 }
 
-// Primeira fala do narrador ao entrar: a família chega e espera a Dra.
-export function openingLine(names) {
+// Modos do cenário do consultório: 'visit' (a família vem ao consultório), 'phone' (ligação) e 'text' (WhatsApp).
+// Em ligação e WhatsApp só uma pessoa da família fala com a Dra.: a primeira da lista.
+export function callerCast(members, mode) {
+  return mode === 'phone' || mode === 'text' ? members.slice(0, 1) : members;
+}
+
+// Primeira fala do narrador ao entrar: a família chega e espera a Dra. (ou o telefone toca, ou chega mensagem).
+export function openingLine(names, mode = 'visit') {
+  if (mode === 'phone') return '* The clinic phone rings. A patient is calling. *';
+  if (mode === 'text') return '* A new WhatsApp message arrives from a patient. *';
   return `* ${joinNames(names)} sit down in the clinic and wait for the doctor. *`;
 }
 

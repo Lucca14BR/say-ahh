@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVEL_PROMPTS, levelOrDefault, wordLimit, buildTutorSystem } from '../lib/levels.js';
+import { LEVEL_PROMPTS, levelOrDefault, wordLimit, buildTutorSystem, tutorSceneLine } from '../lib/levels.js';
 import { buildHomePrompt } from '../lib/home.js';
 import { buildClinicPrompt } from '../lib/clinic.js';
 import { LEVELS, rateFor, levelOrDefault as clientLevel } from '../public/js/levels.js';
@@ -141,4 +141,23 @@ test('consultório: o paciente não finge saber o que não sabe e lembra o que j
   }).system;
   assert.match(s, /Remember what the Doctor already told you/);
   assert.match(s, /never pretend to know/i);
+});
+
+test('tutor sabe que os personagens são de faz de conta, não parentes da Dra.', () => {
+  const s = buildTutorSystem('beginner');
+  assert.match(s, /role-play characters/i);
+  assert.match(s, /NOT her real relatives/);
+  assert.match(s, /Mom|Dad/);
+  assert.match(s, /do not correct/i);
+});
+
+test('tutorSceneLine descreve a cena e quem está nela', () => {
+  const clinic = tutorSceneLine('clinic', ['Emma', 'Alex']);
+  assert.match(clinic, /Doctor/);
+  assert.match(clinic, /Emma and Alex/);
+  const home = tutorSceneLine('home', ['Mark']);
+  assert.match(home, /guest/i);
+  assert.match(home, /Mark/);
+  assert.equal(tutorSceneLine('xyz', ['Mark']), '');
+  assert.equal(tutorSceneLine('home', []), '');
 });

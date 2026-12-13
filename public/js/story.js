@@ -3,7 +3,7 @@ import { el } from './dom.js';
 import { CHAR_UI } from './bubbles.js';
 
 // Dados da ficha (puro, para testar). Membro que a configuração não conhece é ignorado.
-export function introModel(cfg, members, scenario) {
+export function introModel(cfg, members, scenario, mode = 'visit') {
   const cards = members
     .filter((id) => cfg.characters[id])
     .map((id) => {
@@ -12,15 +12,19 @@ export function introModel(cfg, members, scenario) {
     });
   const solo = cards.length === 1;
   const title = solo ? `Conheça ${cards[0].name}` : 'Conheça a família';
-  const scene = scenario === 'clinic'
-    ? 'A família chegou ao consultório para uma consulta. Você é a Dra. Patrícia e conduz o atendimento, em inglês. Eles respondem como pacientes.'
-    : 'Você foi visitar a família em casa. Puxe assunto e converse com eles em inglês, como uma visita simpática.';
+  const scene = scenario !== 'clinic'
+    ? 'Você foi visitar a família em casa. Puxe assunto e converse com eles em inglês, como uma visita simpática.'
+    : mode === 'phone'
+      ? 'O telefone do consultório está tocando: um paciente liga. Você é a Dra. Patrícia e atende, em inglês, como na recepção.'
+      : mode === 'text'
+        ? 'Um paciente manda mensagem de WhatsApp para o consultório. Você é a Dra. Patrícia e responde por escrito, em inglês.'
+        : 'A família chegou ao consultório para uma consulta. Você é a Dra. Patrícia e conduz o atendimento, em inglês. Eles respondem como pacientes.';
   return { title, scene, cards };
 }
 
 // Cartão no começo do chat. Todo texto entra por textContent.
-export function addFamilyIntro(root, cfg, members, scenario) {
-  const m = introModel(cfg, members, scenario);
+export function addFamilyIntro(root, cfg, members, scenario, mode = 'visit') {
+  const m = introModel(cfg, members, scenario, mode);
   if (!m.cards.length) return null;
   const box = el('section', 'intro');
   box.setAttribute('aria-label', m.title);

@@ -1,7 +1,8 @@
 // Tela "Início": saudação, curso, prática de hoje, próximas lições e a coluna de progresso.
 import { $, esc, icon, mascot, dayPart } from './dom.js';
 import { app } from './app-state.js';
-import { profile, progress } from './store.js';
+import { profile, progress, review } from './store.js';
+import { openReview } from './review-deck.js';
 import { achievements, levelOf, dateKey } from './progress.js';
 import { levelLabel } from './levels.js';
 import { phraseOfTheDay } from './phrases.js';
@@ -22,6 +23,8 @@ export function renderHome() {
   const phrase = phraseOfTheDay(dateKey());
   const lvl = levelOf(prog.xp);
   const xpInLevel = prog.xp % 100;
+  const rv = review.stats();
+  const reviewNote = rv.total ? (rv.due ? `${rv.due} para rever hoje` : 'Tudo em dia!') : 'Seus erros viram cartões';
   const achs = achievements(stats);
   const shownAchs = [...achs.filter((a) => a.done), ...achs.filter((a) => !a.done)].slice(0, 3);
 
@@ -71,6 +74,7 @@ export function renderHome() {
           <button class="activity-card" type="button" data-screen-target="lessons"><span class="activity-icon tone-blue">${icon('book-open')}</span><span class="activity-copy"><strong>Lições</strong><span>Palavras, frases e mini diálogo</span></span></button>
           <button class="activity-card" type="button" data-chat="clinic"><span class="activity-icon tone-green">${icon('stethoscope')}</span><span class="activity-copy"><strong>Consulta no consultório</strong><span>Atenda a família em inglês</span></span></button>
           <button class="activity-card" type="button" data-chat="home"><span class="activity-icon tone-cyan">${icon('house')}</span><span class="activity-copy"><strong>Visita em casa</strong><span>Bate-papo do dia a dia</span></span></button>
+          <button class="activity-card" type="button" data-review><span class="activity-icon tone-yellow">${icon('rotate-ccw')}</span><span class="activity-copy"><strong>Revisar cartões</strong><span>${reviewNote}</span></span></button>
           <button class="activity-card" type="button" data-screen-target="history"><span class="activity-icon tone-purple">${icon('history')}</span><span class="activity-copy"><strong>Histórico</strong><span>Revise conversas e correções</span></span></button>
         </div>
       </section>
@@ -128,6 +132,7 @@ export function initHome() {
   $('screen-home').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if ('review' in t.dataset) return openReview();
     if (t.dataset.lesson) return app.openLesson(t.dataset.lesson);
     if ('goLesson' in t.dataset) { const n = nextLesson(); return n ? app.openLesson(n.id) : app.go('lessons'); }
     if (t.dataset.chat) { app.startChat(t.dataset.chat); return app.go('chat'); }

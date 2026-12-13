@@ -722,3 +722,78 @@ button:not(:disabled):active { transform: scale(.96); }
 .actor .arm-r { transition: transform .3s cubic-bezier(.2,.9,.3,1.2); }
 .actor.talking .arm-r { transform: rotate(-24deg); }
 @media (prefers-reduced-motion: reduce) { .actor .lid { animation: none; } .actor.talking .arm-r { transform: none; } }
+
+/* ===== Instalar como app ===== */
+.install-box { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: #f3f7ff; border: 1px solid #dbe6fb; }
+.install-box p { margin: 0; font-size: 13px; line-height: 1.4; color: #475569; }
+.install-btn { min-height: 42px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--primary); color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
+
+/* ===== Revisar (cartões) ===== */
+#review-dialog { width: min(480px, 100vw); max-width: 100vw; height: min(640px, 100dvh); max-height: 100dvh; margin: auto; padding: 0; border: 0; border-radius: 22px; background: #f7f9fe; color: var(--ink, #1a2540); box-shadow: 0 24px 60px rgba(15,30,70,.35); }
+#review-dialog[open] { display: flex; flex-direction: column; }
+#review-dialog::backdrop { background: rgba(15, 30, 70, .5); }
+.rv-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+.rv-head strong { font-size: 17px; flex: 1; }
+.rv-count { font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.rv-close { width: 38px; height: 38px; border: 0; border-radius: 50%; background: #e8eef9; color: var(--primary); display: grid; place-items: center; cursor: pointer; }
+.rv-close .ic { width: 18px; height: 18px; }
+.rv-bar { height: 8px; margin: 0 16px; border-radius: 99px; background: #dfe8f7; overflow: hidden; }
+.rv-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #22b88c); border-radius: 99px; transition: width .3s ease; }
+.rv-card { flex: 0 1 auto; overflow: auto; margin: 16px; padding: 18px; border-radius: 20px; background: #fff; box-shadow: 0 6px 18px rgba(20,50,100,.1); display: flex; flex-direction: column; gap: 10px; }
+.rv-label { font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.rv-front { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 800; }
+.rv-wrong { color: #b3261e; text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: rgba(179,38,30,.45); }
+.rv-ask { margin: 6px 0 0; font-size: 13.5px; color: var(--muted); }
+.rv-answer { display: flex; align-items: center; gap: 10px; }
+.rv-back { margin: 0; flex: 1; font-size: 22px; line-height: 1.3; font-weight: 800; color: #15803d; }
+.rv-say { width: 46px; height: 46px; flex: 0 0 auto; border: 0; border-radius: 50%; background: #e0f2e9; color: #15803d; display: grid; place-items: center; cursor: pointer; }
+.rv-tip { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fff7e0; font-size: 14px; line-height: 1.4; color: #6a4b00; }
+.rv-actions { display: flex; gap: 12px; padding: 0 16px 18px; margin-top: auto; }
+.rv-actions button, .rv-primary { flex: 1; min-height: 52px; border: 0; border-radius: 16px; font-size: 16px; font-weight: 800; cursor: pointer; }
+.rv-primary { background: var(--primary); color: #fff; }
+.rv-yes { background: #22b88c; color: #fff; }
+.rv-no { background: #fde4e2; color: #b3261e; }
+.rv-done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+.rv-done h3 { margin: 0; font-size: 22px; }
+.rv-done p { margin: 0; color: var(--muted); max-width: 32ch; line-height: 1.45; }
+.rv-mascot { width: 130px; height: auto; }
+.rv-done .rv-primary { flex: none; width: 100%; max-width: 260px; margin-top: 10px; }
+@media (max-width: 720px) { #review-dialog { width: 100vw; height: 100dvh; border-radius: 0; } }
+
+/* ===== Modo fala: cena + microfone grande ===== */
+.speak-toggle.on { color: #0f7a47; background: #dff6e9; border-color: #8fd8b0; }
+.conv-live.speak-mode .text-dock, .conv-live.speak-mode .suggest-strip { display: none; }
+.conv-live.speak-mode .stage { height: clamp(170px, 30vh, 270px); }
+.speak-panel { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0 max(14px, env(safe-area-inset-bottom)); }
+.speak-panel[hidden] { display: none; }
+.speak-mic {
+  display: flex; align-items: center; justify-content: center; gap: 12px; width: min(100%, 320px); min-height: 84px; padding: 0 22px;
+  border: 0; border-radius: 999px; color: #fff; font: inherit; font-size: 24px; font-weight: 900; letter-spacing: .01em; cursor: pointer;
+  background: linear-gradient(135deg, #2f6fe4, #4f8bff); box-shadow: 0 10px 24px rgba(47,111,228,.35);
+  transition: background .2s, transform .1s;
+}
+.speak-mic:active { transform: scale(.98); }
+.speak-mic .ic { width: 34px; height: 34px; flex: 0 0 auto; }
+.speak-mic:disabled { cursor: default; opacity: .85; }
+.speak-panel[data-state="listening"] .speak-mic {
+  font-size: 38px; letter-spacing: .08em; background: #16c26a; box-shadow: 0 0 0 0 rgba(22,194,106,.6);
+  animation: speak-blink .8s ease-in-out infinite;
+}
+.speak-panel[data-state="transcribing"] .speak-mic, .speak-panel[data-state="thinking"] .speak-mic { background: linear-gradient(135deg, #7d8aa6, #98a4bd); box-shadow: none; }
+.speak-panel[data-state="speaking"] .speak-mic { background: linear-gradient(135deg, #7567dc, #9186ee); box-shadow: 0 10px 24px rgba(117,103,220,.3); }
+.speak-panel[data-state="thinking"] .speak-mic span::after, .speak-panel[data-state="transcribing"] .speak-mic span::after { content: ""; }
+.speak-hint { margin: 0; min-height: 20px; font-size: 14px; font-weight: 700; color: var(--muted); text-align: center; }
+.speak-panel[data-state="listening"] .speak-hint { color: #0f7a47; }
+.speak-auto { display: flex; align-items: center; gap: 8px; max-width: 320px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.speak-auto input { width: 20px; height: 20px; flex: 0 0 auto; accent-color: #16c26a; }
+@keyframes speak-blink {
+  0%, 100% { background: #16c26a; box-shadow: 0 0 0 0 rgba(22,194,106,.55); }
+  50% { background: #6ee7a3; box-shadow: 0 0 0 16px rgba(22,194,106,0); }
+}
+.stage.is-thinking .actor { animation: think-bob 1.4s ease-in-out infinite; }
+@keyframes think-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-1.2deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .speak-panel[data-state="listening"] .speak-mic { animation: none; background: #16c26a; outline: 5px solid rgba(22,194,106,.35); }
+  .stage.is-thinking .actor { animation: none; }
+}
+@media (max-width: 720px) { .conv-live.speak-mode .stage { height: clamp(150px, 27vh, 230px); } }
