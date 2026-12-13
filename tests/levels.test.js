@@ -121,3 +121,24 @@ test('frase do dia muda de um dia para o outro e sempre existe', () => {
   assert.equal(phraseOfTheDay('2026-12-10').en, a.en);
   assert.ok(phraseOfTheDay('lixo').en);
 });
+
+test('conversas em casa: regras de coerência, honestidade e pergunta com sentido (solo e família)', () => {
+  const base = { characters: CHARS, history: [{ speaker: 'user', text: 'I do not have a phone.' }], level: 'beginner' };
+  for (const familyIds of [['emma'], ['emma', 'lily']]) {
+    const s = buildHomePrompt({ ...base, familyIds }).system;
+    assert.match(s, /Remember what the Guest already told you/);
+    assert.match(s, /never pretend to know/i);
+    assert.match(s, /doubt or humor/i);
+    assert.match(s, /only when it fits/i);
+    assert.doesNotMatch(s, /Often finish with a simple question/);
+  }
+});
+
+test('consultório: o paciente não finge saber o que não sabe e lembra o que já foi dito', () => {
+  const s = buildClinicPrompt({
+    members: ['emma'], characters: CHARS, history: [{ speaker: 'user', text: 'Open your mouth.' }], topic: 'check-up',
+    withImages: false, allowNarration: false, shownImages: [], level: 'beginner',
+  }).system;
+  assert.match(s, /Remember what the Doctor already told you/);
+  assert.match(s, /never pretend to know/i);
+});
