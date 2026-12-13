@@ -56,12 +56,12 @@ const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
 // Personagens.
 //  voice: modelo de voz do Deepgram (Aura-2). O sotaque vem da própria voz.
 //  pitch: quanto subir o tom da voz (1 = normal). O Deepgram não tem voz de criança; o servidor sobe o tom do
-//         áudio (lib/wav.js) e o navegador mantém o ritmo. Alex (15 anos) ≈ 1.2, Lily (10 anos) ≈ 1.3.
+//         áudio (lib/wav.js) e o navegador mantém o ritmo. Alex (15 anos) usa 1.22; a Lily ficou com a voz natural (1).
 const CHARACTERS = {
   emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', pitch: 1, personality: 'Warm, organized mom in her 40s, asks about everyone\'s day.' },
   mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', pitch: 1, personality: 'Calm, friendly dad in his 40s, likes to give advice and jokes about work.' },
   alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', pitch: 1.22, personality: 'Playful teenage son, 15, casual and funny, likes games.' },
-  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', pitch: 1.3, personality: 'Cheerful 10-year-old daughter, curious, loves drawing and animals.' },
+  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', pitch: 1, personality: 'Cheerful 10-year-old daughter, curious, loves drawing and animals.' },
 };
 // Voz do tutor (só áudio: ele não entra na conversa da família).
 const TUTOR_VOICE = { voice: 'aura-2-asteria-en', pitch: 1 };
