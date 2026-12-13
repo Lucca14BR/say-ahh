@@ -14,6 +14,7 @@ import { buildHomePrompt } from './lib/home.js';
 import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
 import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
+import { buildSuggestPrompt, normalizeSuggestions } from './lib/suggest.js';
 import { shiftWavPitch } from './lib/wav.js';
 import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
@@ -58,10 +59,10 @@ const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
 //  pitch: quanto subir o tom da voz (1 = normal). O Deepgram não tem voz de criança; o servidor sobe o tom do
 //         áudio (lib/wav.js) e o navegador mantém o ritmo. Alex (15 anos) usa 1.22; a Lily ficou com a voz natural (1).
 const CHARACTERS = {
-  emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', pitch: 1, personality: 'Warm, organized mom in her 40s, asks about everyone\'s day.' },
-  mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', pitch: 1, personality: 'Calm, friendly dad in his 40s, likes to give advice and jokes about work.' },
-  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', pitch: 1.22, personality: 'Playful teenage son, 15, casual and funny, likes games.' },
-  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', pitch: 1, personality: 'Cheerful 10-year-old daughter, curious, loves drawing and animals.' },
+  emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', pitch: 1, age: 42, job: 'Professora', likes: 'Organiza tudo e pergunta como foi o dia de cada um.', personality: 'Emma, 42, a school teacher. Warm, organized mom, asks about everyone\'s day.' },
+  mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', pitch: 1, age: 45, job: 'Engenheiro', likes: 'Calmo, dá conselhos e faz piadas sobre o trabalho.', personality: 'Mark, 45, an engineer. Calm, friendly dad, likes to give advice and jokes about work.' },
+  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', pitch: 1.22, age: 15, job: 'Estudante', likes: 'Adora videogames e é brincalhão.', personality: 'Alex, 15, a high-school student. Playful teenage son, casual and funny, likes video games.' },
+  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', pitch: 1, age: 10, job: 'Estudante', likes: 'Curiosa, ama desenhar e adora animais.', personality: 'Lily, 10, a fourth-grade student. Cheerful, curious daughter, loves drawing and animals.' },
 };
 // Voz do tutor (só áudio: ele não entra na conversa da família).
 const TUTOR_VOICE = { voice: 'aura-2-asteria-en', pitch: 1 };
@@ -330,6 +331,20 @@ async function askJson(model, { system, contents }) {
   try { return JSON.parse(response.text); } catch { return null; }
 }
 
+// POST /api/suggest: o tutor sugere 2 ou 3 frases que a Dra. pode dizer agora.
+async function handleSuggest(req, res) {
+  const { history, scenario, topic, level, textModel, members } = await readBody(req);
+  const messages = cleanHistory(history, Object.keys(CHARACTERS));
+  const family = Array.isArray(members) ? members.filter((m) => m in CHARACTERS) : [];
+  const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
+  const prompt = buildSuggestPrompt({
+    history: messages, characters: CHARACTERS, members: family, scenario: scenario === 'clinic' ? 'clinic' : 'home',
+    topic: String(topic || ''), level: levelOrDefault(level),
+  });
+  const suggestions = await withModelFallback(chosen, TEXT_MODELS, async (m) => normalizeSuggestions(await askJson(m, prompt)));
+  sendJson(res, 200, { suggestions });
+}
+
 // POST /api/summary: 3 ou 4 expressões novas da conversa que acabou. As correções do tutor a tela já tem.
 async function handleSummary(req, res) {
   const { history, level, scenario, textModel } = await readBody(req);
@@ -408,13 +423,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/speak') return await handleSpeak(req, res);
     if (req.method === 'POST' && req.url === '/api/transcribe') return await handleTranscribe(req, res);
     if (req.method === 'POST' && req.url === '/api/tutor') return await handleTutor(req, res);
+    if (req.method === 'POST' && req.url === '/api/suggest') return await handleSuggest(req, res);
     if (req.method === 'POST' && req.url === '/api/summary') return await handleSummary(req, res);
     if (req.method === 'POST' && req.url === '/api/lesson') return await handleLesson(req, res);
     if (req.method === 'GET' && req.url.split('?')[0] === '/api/image') return await handleImage(req, res);
     if (req.method === 'GET' && req.url.startsWith('/img/')) return await handleImageFile(req, res);
     if (req.method === 'GET' && req.url === '/api/config') {
       const publicChars = Object.fromEntries(
-        Object.entries(CHARACTERS).map(([id, c]) => [id, { name: c.name, role: c.role, accent: c.accent, tag: c.tag, pitch: c.pitch }]),
+        Object.entries(CHARACTERS).map(([id, c]) => [id, { name: c.name, role: c.role, accent: c.accent, tag: c.tag, pitch: c.pitch, age: c.age, job: c.job, likes: c.likes }]),
       );
       const all = Object.values(PRESETS);
       return sendJson(res, 200, {

@@ -36,6 +36,7 @@ export function openSettings() {
   $('textModel').value = app.cfg.textModels.includes(s.textModel) ? s.textModel : app.cfg.defaults.textModel;
   $('tutorOn').checked = s.tutor !== false;
   $('soundOn').checked = isSoundOn(s);
+  $('autoSuggest').checked = s.autoSuggest === true;
   draw();
   $('settings').showModal();
 }
@@ -45,7 +46,7 @@ export function initSettings() {
   $('saveSettings').addEventListener('click', () => {
     const name = $('set-name').value.trim();
     profile.save({ name: name || profile.get().name, level: draft.level, goal: draft.goal });
-    settings.save({ textModel: $('textModel').value, tutor: $('tutorOn').checked, sound: $('soundOn').checked });
+    settings.save({ textModel: $('textModel').value, tutor: $('tutorOn').checked, sound: $('soundOn').checked, autoSuggest: $('autoSuggest').checked });
     $('settings').close();
     app.refresh();
   });

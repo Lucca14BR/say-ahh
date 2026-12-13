@@ -131,8 +131,12 @@
                   <div class="group" id="chat-group" aria-hidden="true"></div>
                   <span><strong id="chat-name">—</strong><span class="chat-caption"><i class="dot" id="live-dot"></i><span id="chat-sub">pausado</span></span></span>
                 </div>
-                <button id="toggle" class="toggle-btn" type="button"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-play"/></svg><span>Iniciar</span></button>
+                <div class="chat-actions">
+                  <button id="stage-toggle" class="stage-toggle" type="button" aria-pressed="true" title="Mostrar ou esconder a cena"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-smile"/></svg><span>Cena</span></button>
+                  <button id="toggle" class="toggle-btn" type="button"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-play"/></svg><span>Iniciar</span></button>
+                </div>
               </div>
+              <div class="stage" id="stage" role="img" aria-label="Cena: a família no consultório"></div>
               <div id="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
               <div class="sheet" id="phrases-sheet" hidden>
                 <div class="sheet-head"><strong>Preciso de ajuda</strong><button type="button" id="phrases-close" aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-x"/></svg></button></div>
@@ -140,6 +144,7 @@
                 <div class="sheet-list" id="phrases-list"></div>
                 <div class="sheet-foot">Toque na frase para colocar no campo de mensagem. Toque no alto-falante para ouvir.</div>
               </div>
+              <div class="suggest-strip" id="suggest-strip" hidden></div>
               <form class="text-dock" id="form">
                 <button type="button" id="mic" title="Falar em inglês" aria-label="Falar em inglês"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-mic"/></svg></button>
                 <button type="button" id="phrases-btn" class="help-btn" title="Frases úteis"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-life-buoy"/></svg><span>Preciso de ajuda</span></button>
@@ -193,6 +198,8 @@
     <select id="textModel"></select>
     <div class="hint">Escreve o que cada personagem diz.</div>
     <label class="opt"><input type="checkbox" id="soundOn"> Sons (cliques, acertos e conclusão)</label>
+    <label class="opt"><input type="checkbox" id="autoSuggest"> Sugestões do tutor automáticas</label>
+    <div class="hint">Depois de cada fala da família, o tutor sugere o que você pode dizer. Desligado, as sugestões ficam em "Preciso de ajuda" > "Agora".</div>
     <label class="opt"><input type="checkbox" id="tutorOn"> Tutor ao vivo</label>
     <div class="hint">Depois de cada mensagem sua, mostra uma correção curta de gramática, em português.</div>
     <p class="credit">Fotos fornecidas por <a href="https://www.pexels.com/" target="_blank" rel="noopener">Pexels</a></p>
