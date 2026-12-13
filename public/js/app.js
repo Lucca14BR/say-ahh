@@ -13,6 +13,7 @@ import { renderHistory, openDetail } from './history-ui.js';
 import { initSettings, openSettings } from './settings-ui.js';
 import { initChat, chatReady, pauseChat, startChat } from './chat.js';
 import { initClickSounds } from './sfx.js';
+import { initPwa } from './pwa.js';
 
 let active = 'home';
 
@@ -118,7 +119,7 @@ function showOnboarding() {
 async function boot() {
   initNav();
   initSearch();
-  initHome(); initLessons(); initMission(); initProfile(); initSettings(); initChat(); initClickSounds();
+  initHome(); initLessons(); initMission(); initProfile(); initSettings(); initChat(); initClickSounds(); initPwa();
   try {
     app.cfg = await getConfig();
   } catch {

@@ -17,12 +17,14 @@ import { randomBytes } from 'node:crypto';
 import { buildSuggestPrompt, normalizeSuggestions } from './lib/suggest.js';
 import { shiftWavPitch } from './lib/wav.js';
 import { isAuthorized } from './lib/auth.js';
+import { appVersion } from './lib/version.js';
 import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
 // Senha de acesso opcional: no Render, crie a variável ACCESS_PASSWORD. Sem ela o app fica aberto (uso local).
 const ACCESS_PASSWORD = (process.env.ACCESS_PASSWORD || '').trim();
+const APP_VERSION = appVersion();
 const API_KEY = process.env.GEMINI_API_KEY;
 const isPlaceholder = (v) => !v || v.startsWith('cole_sua_chave');
 
@@ -420,7 +422,7 @@ function friendlyError(err) {
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -450,6 +452,7 @@ const server = http.createServer(async (req, res) => {
         families: all.filter((p) => p.kind === 'family'),
         people: all.filter((p) => p.kind === 'person'),
         textModels: TEXT_MODELS,
+        version: APP_VERSION,
         voiceReady: DG_ON,
         imagesReady: pexels.enabled,
         nudgeSeconds: NUDGE_SECONDS,

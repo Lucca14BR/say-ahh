@@ -722,3 +722,8 @@ button:not(:disabled):active { transform: scale(.96); }
 .actor .arm-r { transition: transform .3s cubic-bezier(.2,.9,.3,1.2); }
 .actor.talking .arm-r { transform: rotate(-24deg); }
 @media (prefers-reduced-motion: reduce) { .actor .lid { animation: none; } .actor.talking .arm-r { transform: none; } }
+
+/* ===== Instalar como app ===== */
+.install-box { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: #f3f7ff; border: 1px solid #dbe6fb; }
+.install-box p { margin: 0; font-size: 13px; line-height: 1.4; color: #475569; }
+.install-btn { min-height: 42px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--primary); color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
