@@ -5,7 +5,7 @@ import { post } from './api.js';
 import { app } from './app-state.js';
 import { profile, settings, progress, history as store, review } from './store.js';
 import { MIN_MESSAGES_FOR_XP } from './progress.js';
-import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe } from './voice.js';
+import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe, openStream, streamSupported } from './voice.js';
 import { CHAR_UI, addFamilyBubble, addUserBubble, addNarration, addPhoto } from './bubbles.js';
 import { SCENARIOS, scenarioById, scenarioMode } from './scenarios.js';
 import { PHRASE_GROUPS } from './phrases.js';
@@ -216,9 +216,14 @@ function fail(err) {
 const charPitch = (speaker) => cfg().characters[speaker]?.pitch || 1;
 
 // Sem a chave do Deepgram a conversa segue só em texto: nenhuma fala é pedida e há uma pausa para ler.
-const speakReq = (speaker, text) => (cfg().voiceReady && !isText() ? post('/api/speak', { speaker, text }).then((d) => d.audio) : Promise.resolve(null));
+// Pede a voz da fala. Com voz em fluxo a promessa resolve assim que o primeiro pedaço chega; se falhar, cai na voz completa.
+const speakReq = (speaker, text) => {
+  if (!cfg().voiceReady || isText()) return Promise.resolve(null);
+  const whole = () => post('/api/speak', { speaker, text }).then((d) => d.audio);
+  return streamSupported() ? openStream(speaker, text, level()).catch(whole) : whole();
+};
 const readPause = (text) => new Promise((r) => setTimeout(r, isText() ? 500 + String(text).length * 12 : 900 + String(text).length * 35));
-const playAudio = (audio, node, rate, text) => (audio ? playWav(audio, node, { pitch: rate, level: level() }) : readPause(text));
+const playAudio = (audio, node, rate, text) => (audio ? (typeof audio === 'string' ? playWav(audio, node, { pitch: rate, level: level() }) : audio.play(node)) : readPause(text));
 
 // ---------- conversa: lógica ----------
 // Em família, enquanto uma fala toca, a próxima já é pedida: a conversa flui quase sem pausa.

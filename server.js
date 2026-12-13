@@ -16,6 +16,8 @@ import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
 import { buildSuggestPrompt, normalizeSuggestions } from './lib/suggest.js';
 import { shiftWavPitch } from './lib/wav.js';
+import { createStretcher, int16ToFloat, floatToInt16 } from './lib/stretch.js';
+import { rateFor } from './public/js/levels.js';
 import { isAuthorized } from './lib/auth.js';
 import { callerCast } from './public/clinic.js';
 import { appVersion } from './lib/version.js';
@@ -291,6 +293,43 @@ async function handleLine(req, res) {
   sendJson(res, 200, { speaker, name: CHARACTERS[speaker].name, line });
 }
 
+// POST /api/speak-stream: a mesma fala, mas o áudio (PCM 16 bits, 24 kHz) sai em pedaços assim que o Deepgram começa a mandar.
+// O ritmo do nível é feito aqui (alongando sem mudar o tom); o navegador toca com X-Playback-Rate = tom do personagem.
+async function handleSpeakStream(req, res) {
+  const { speaker, text, level } = await readBody(req);
+  const who = speaker === 'tutor' ? TUTOR_VOICE : speaker === 'narrator' ? NARRATOR_VOICE : CHARACTERS[speaker];
+  if (!who) return sendJson(res, 400, { error: 'Personagem desconhecido.' });
+  const clean = String(text || '').trim().slice(0, 1000);
+  if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
+  if (!DG_ON) return sendJson(res, 503, { error: 'Falta a chave da voz. Coloque DEEPGRAM_API_KEY no arquivo .env e reinicie.' });
+  const params = new URLSearchParams({ model: who.voice, encoding: 'linear16', container: 'none', sample_rate: '24000', mip_opt_out: 'true' });
+  const upstream = await withRetry(async () => {
+    const r = await fetch(`${DG_URL}/v1/speak?${params}`, { method: 'POST', headers: { Authorization: `Token ${DG_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: clean }) });
+    if (!r.ok) throw new VoiceError(r.status, (await r.text()).slice(0, 200));
+    return r;
+  });
+  const pitch = who.pitch || 1;
+  const alpha = 1 / rateFor(levelOrDefault(level), pitch);   // >1 = mais devagar
+  const stretcher = Math.abs(alpha - 1) < 0.005 ? null : createStretcher(alpha);
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Sample-Rate': '24000', 'X-Playback-Rate': String(pitch) });
+  const reader = upstream.body.getReader();
+  req.on('close', () => { reader.cancel().catch(() => {}); });
+  let carry = Buffer.alloc(0);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      let buf = carry.length ? Buffer.concat([carry, Buffer.from(value)]) : Buffer.from(value);
+      if (buf.length % 2) { carry = buf.subarray(buf.length - 1); buf = buf.subarray(0, buf.length - 1); } else carry = Buffer.alloc(0);
+      if (!buf.length) continue;
+      const out = stretcher ? floatToInt16(stretcher.push(int16ToFloat(buf))) : buf;
+      if (out.length && !res.write(out)) await new Promise((ok) => res.once('drain', ok));
+    }
+    if (stretcher) { const tail = floatToInt16(stretcher.flush()); if (tail.length) res.write(tail); }
+    res.end();
+  } catch { res.destroy(); }
+}
+
 // POST /api/speak: gera o áudio de uma fala com a voz do personagem (ou do tutor).
 async function handleSpeak(req, res) {
   const { speaker, text } = await readBody(req);
@@ -438,6 +477,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && req.url === '/api/line') return await handleLine(req, res);
     if (req.method === 'POST' && req.url === '/api/speak') return await handleSpeak(req, res);
+    if (req.method === 'POST' && req.url === '/api/speak-stream') return await handleSpeakStream(req, res);
     if (req.method === 'POST' && req.url === '/api/transcribe') return await handleTranscribe(req, res);
     if (req.method === 'POST' && req.url === '/api/tutor') return await handleTutor(req, res);
     if (req.method === 'POST' && req.url === '/api/suggest') return await handleSuggest(req, res);
