@@ -3,7 +3,7 @@
 import { $, el, icon } from './dom.js';
 import { post } from './api.js';
 import { app } from './app-state.js';
-import { profile, settings, progress, history as store } from './store.js';
+import { profile, settings, progress, history as store, review } from './store.js';
 import { MIN_MESSAGES_FOR_XP } from './progress.js';
 import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe } from './voice.js';
 import { CHAR_UI, addFamilyBubble, addUserBubble, addNarration, addPhoto } from './bubbles.js';
@@ -334,6 +334,7 @@ async function runTutor(text, familyLine, slot, spoken, unclear) {
     scrollDown();
     if (!fb.ok && (fb.corrected || fb.tip) && s) {
       s.corrections.push({ original: text, corrected: fb.corrected || '', tip: fb.tip || '' });
+      review.addFix({ original: text, corrected: fb.corrected || '', tip: fb.tip || '' });
       if (s.id) store.update(s.id, { corrections: s.corrections });
     }
   } catch (err) { console.warn('Tutor indisponível:', err.message); }
@@ -537,7 +538,7 @@ function finishSession({ show }) {
   openSummary({
     data: { id: s.id, title: current.label + ' — ' + current.scenarioLabel, userMessages: s.userMessages, corrections: s.corrections, expressions: s.expressions, xpGained: s.xpGained || 0, tutorOn: settings.get().tutor !== false },
     loadExpressions: s.expressions.length ? null : fetchExpressions,
-    onExpressions: (list) => { s.expressions = list; if (s.id) store.update(s.id, { expressions: list }); },
+    onExpressions: (list) => { s.expressions = list; list.forEach((x) => review.addExpression(x)); if (s.id) store.update(s.id, { expressions: list }); },
   });
 }
 

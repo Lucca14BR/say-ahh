@@ -2,7 +2,7 @@
 import { $, el, lockBackground } from './dom.js';
 import { getConfig } from './api.js';
 import { app } from './app-state.js';
-import { profile } from './store.js';
+import { profile, history as store, review } from './store.js';
 import { LEVELS } from './levels.js';
 import { currentLessons } from './lessons-index.js';
 import { renderHome, initHome } from './home-ui.js';
@@ -14,6 +14,7 @@ import { initSettings, openSettings } from './settings-ui.js';
 import { initChat, chatReady, pauseChat, startChat } from './chat.js';
 import { initClickSounds } from './sfx.js';
 import { initPwa } from './pwa.js';
+import { initReview } from './review-deck.js';
 
 let active = 'home';
 
@@ -119,7 +120,7 @@ function showOnboarding() {
 async function boot() {
   initNav();
   initSearch();
-  initHome(); initLessons(); initMission(); initProfile(); initSettings(); initChat(); initClickSounds(); initPwa();
+  initHome(); initLessons(); initMission(); initProfile(); initSettings(); initChat(); initClickSounds(); initPwa(); initReview();
   try {
     app.cfg = await getConfig();
   } catch {
@@ -127,6 +128,7 @@ async function boot() {
     return;
   }
   chatReady();
+  review.importHistory(store.list().map((s) => store.get(s.id)).filter(Boolean));   // correções de conversas antigas viram cartões (uma vez)
   if (profile.exists()) { refresh(); go('home'); } else showOnboarding();
 }
 

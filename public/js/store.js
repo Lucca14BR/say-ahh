@@ -1,6 +1,7 @@
 // Tudo o que fica salvo no navegador desta usuária: perfil, configurações, progresso, histórico e lições criadas.
 import { createProgress } from './progress.js';
 import { createHistory } from './history.js';
+import { createReview } from './review.js';
 import { levelOrDefault } from './levels.js';
 
 function safeStorage() {
@@ -17,6 +18,7 @@ function safeStorage() {
 export const storage = safeStorage();
 export const progress = createProgress(storage);
 export const history = createHistory(storage);
+export const review = createReview(storage);
 
 const read = (key, fallback) => {
   try { const v = JSON.parse(storage.getItem(key) || 'null'); return v && typeof v === 'object' ? v : fallback; } catch { return fallback; }
