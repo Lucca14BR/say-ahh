@@ -5,6 +5,9 @@ import { profile, progress } from './store.js';
 import { buildMission, gradedCount, percentOf, speechMatches, orderMatches, retryStep, shuffle } from './missions.js';
 import { speakText, micSupported, startRecording, transcribe, stopAudio } from './voice.js';
 import { nextLesson } from './lessons-index.js';
+import { loadPhoto, prefetchLesson } from './photos.js';
+import { play } from './sfx.js';
+import { confetti, countUp, fillRing } from './fx.js';
 
 const PASS_PERCENT = 60;           // abaixo disso a lição não conta como concluída
 let lesson = null;
@@ -30,7 +33,7 @@ function radioOptions(options, onPick) {
   const wrap = el('div', 'pm-options');
   options.forEach((text) => {
     const b = el('button', 'pm-option');
-    b.type = 'button'; b.dataset.value = text;
+    b.type = 'button'; b.dataset.value = text; b.dataset.sfx = 'pick';
     b.append(el('span', 'pm-radio'), el('span', 'pm-option-text', text));
     b.addEventListener('click', () => {
       wrap.querySelectorAll('.pm-option').forEach((o) => o.classList.remove('selected'));
@@ -49,6 +52,8 @@ function feedback(state, shown) {
   if (state === 'correct' && !step.retry) correct += 1;
   if (state === 'wrong') { const again = retryStep(step); if (again) { steps.push(again); updateTopbar(); } }
   check().style.display = 'none';
+  play(state === 'correct' ? 'correct' : 'wrong');
+  body().classList.add(state === 'correct' ? 'fb-correct' : 'fb-wrong');
   const panel = el('div', `practice-feedback show ${state}`);
   panel.id = 'practice-feedback';
   panel.setAttribute('role', 'status');
@@ -77,6 +82,7 @@ function render() {
   updateTopbar();
   const b = body();
   b.replaceChildren();
+  b.className = 'practice-body pm-enter';
   check().style.display = 'block';
   check().disabled = false;
   check().textContent = 'Verificar';
@@ -99,12 +105,32 @@ function nextButton(label = 'Próximo →') {
   check().onclick = advance;
 }
 
+// Foto da palavra (Pexels) com o título embaixo. Enquanto carrega, ou sem foto, fica o emoji.
+function attachPhoto(slot, step, { caption = true } = {}) {
+  if (!step.photoQ || !app.cfg?.imagesReady) return;
+  loadPhoto(step.photoQ).then((p) => {
+    if (!p || !slot.isConnected) return;
+    const fig = el('figure', 'pm-figure');
+    const img = el('img'); img.src = p.url; img.alt = step.en; img.loading = 'eager';
+    img.addEventListener('load', () => { if (slot.isConnected) { slot.replaceChildren(fig); fig.classList.add('in'); } });
+    fig.appendChild(img);
+    if (caption) fig.appendChild(el('figcaption', '', step.en));
+    const credit = el('a', 'pm-photo-credit', 'Foto: ' + (p.photographer || 'Pexels'));
+    credit.href = p.pageUrl; credit.target = '_blank'; credit.rel = 'noopener';
+    fig.appendChild(credit);
+    const badge = el('span', 'pm-figure-emoji', step.emoji); badge.setAttribute('aria-hidden', 'true');
+    fig.appendChild(badge);
+  });
+}
+
 function renderLearn(step, b) {
   audioText = step.en;
   const card = el('div', 'pm-learn-card');
   const pic = el('div', 'pm-emoji'); pic.textContent = step.emoji; pic.setAttribute('aria-hidden', 'true');
+  const photoSlot = el('div', 'pm-photo-slot'); photoSlot.appendChild(pic);
+  attachPhoto(photoSlot, step);
   const row = el('div', 'pm-word-row'); row.appendChild(el('strong', '', step.en));
-  card.append(pic, row, el('div', 'pm-translation', step.pt), hearButton(step.en));
+  card.append(photoSlot, row, el('div', 'pm-translation', step.pt), hearButton(step.en));
   b.appendChild(card);
   if (step.example) {
     const ex = el('div', 'pm-example');
@@ -120,7 +146,7 @@ function renderPicture(step, b) {
   b.append(el('h2', 'pm-heading', 'Qual é a imagem?'), el('div', 'practice-word', step.en), hearButton(step.en));
   const grid = el('div', 'pm-picture-grid');
   step.options.forEach((emoji, i) => {
-    const o = el('button', 'pm-picture-option'); o.type = 'button'; o.dataset.value = emoji;
+    const o = el('button', 'pm-picture-option'); o.type = 'button'; o.dataset.value = emoji; o.dataset.sfx = 'pick';
     o.setAttribute('aria-label', `Imagem ${i + 1}`);
     o.textContent = emoji;
     o.addEventListener('click', () => {
@@ -152,7 +178,7 @@ function renderMatch(step, b) {
   const left = el('div', 'pm-match-col'); const right = el('div', 'pm-match-col');
   let mistakes = 0; let pending = null; let matched = 0;
   const mk = (text, side, key) => {
-    const x = el('button', 'pm-match-item', text); x.type = 'button';
+    const x = el('button', 'pm-match-item', text); x.type = 'button'; x.dataset.sfx = side === 'en' ? 'pick' : 'none';
     x.addEventListener('click', () => {
       if (x.classList.contains('done') || document.getElementById('practice-feedback')) return;
       if (side === 'en') {
@@ -163,10 +189,10 @@ function renderMatch(step, b) {
       if (!pending) return;
       if (pending.key === key) {
         pending.node.classList.remove('selected'); pending.node.classList.add('done'); x.classList.add('done');
-        pending = null; matched += 1;
+        pending = null; matched += 1; play('match');
         if (matched === step.pairs.length) feedback(mistakes > 1 ? 'wrong' : 'correct', step.pairs.map(([en, pt]) => `${en} = ${pt}`).join(' · '));
       } else {
-        mistakes += 1;
+        mistakes += 1; play('wrong');
         x.classList.add('wrong');
         setTimeout(() => x.classList.remove('wrong'), 450);
       }
@@ -213,7 +239,7 @@ function renderOrder(step, b) {
   const picked = [];
   const refresh = () => { line.classList.toggle('empty', !picked.length); check().disabled = picked.length !== step.words.length; };
   const chip = (word, i) => {
-    const c = el('button', 'pm-chip', word); c.type = 'button';
+    const c = el('button', 'pm-chip', word); c.type = 'button'; c.dataset.sfx = 'pick';
     c.addEventListener('click', () => {
       if (document.getElementById('practice-feedback')) return;
       if (c.parentElement === line) { picked.splice(picked.indexOf(i), 1); bank.appendChild(c); } else { picked.push(i); line.appendChild(c); }
@@ -238,7 +264,9 @@ function renderFill(step, b) {
 function renderChoose(step, b) {
   audioText = step.en;
   let picked = null;
-  b.append(el('h2', 'pm-heading', 'O que significa?'), el('div', 'practice-word', step.en));
+  const slot = el('div', 'pm-photo-slot small');
+  b.append(el('h2', 'pm-heading', 'O que significa?'), slot, el('div', 'practice-word', step.en));
+  attachPhoto(slot, step, { caption: false });
   b.appendChild(radioOptions(step.options, (v) => { picked = v; check().disabled = false; }));
   check().disabled = true;
   check().onclick = () => picked && feedback(picked === step.answer ? 'correct' : 'wrong', step.answer);
@@ -320,7 +348,7 @@ function renderDialogue(step, b) {
   const chips = el('div', 'pm-chips');
   step.options.forEach((text) => {
     const c = el('button', 'pm-chip', text);
-    c.type = 'button';
+    c.type = 'button'; c.dataset.sfx = 'pick';
     c.addEventListener('click', () => {
       chips.querySelectorAll('.pm-chip').forEach((x) => x.classList.remove('selected'));
       c.classList.add('selected');
@@ -348,6 +376,7 @@ function renderResult() {
   const percent = percentOf(correct, graded);
   const passed = percent >= PASS_PERCENT;
   let xp = 0;
+  play(passed ? 'complete' : 'soft');
   if (passed) xp = progress.completeLesson({ level: lesson.level, id: lesson.id }).xpGained;
   app.refresh();
   $('practice-progress-fill').style.width = '100%';
@@ -357,8 +386,9 @@ function renderResult() {
   const b = body();
   b.replaceChildren();
   const mark = el('div', 'summary-mark'); mark.innerHTML = mascot(passed ? 'celebrate' : 'thinking');
-  const ring = el('div', 'score-ring'); ring.style.setProperty('--pct', percent);
-  ring.innerHTML = `<div class="score-ring-inner"><span class="pct">${percent}%</span><span class="lbl">acerto</span></div>`;
+  const ring = el('div', 'score-ring');
+  ring.innerHTML = `<div class="score-ring-inner"><span class="pct">0%</span><span class="lbl">acerto</span></div>`;
+  fillRing(ring, percent); countUp(ring.querySelector('.pct'), percent, { suffix: '%' });
   b.append(mark, ring, el('h3', '', passed ? 'Lição concluída!' : 'Quase lá!'));
   b.appendChild(el('p', 'practice-hint', `${correct} de ${graded} exercícios certos`));
   if (passed) b.appendChild(el('p', xp ? 'result-xp' : 'practice-hint', xp ? `+${xp} XP` : 'Você já tinha concluído esta lição, então não ganha XP de novo.'));
@@ -372,11 +402,14 @@ function renderResult() {
   back.addEventListener('click', () => { closeMission(); app.go('lessons', { list: true }); });
   actions.appendChild(back);
   b.appendChild(actions);
+  b.classList.add('pm-result');
+  if (passed) confetti($('practice-screen'));
 }
 
 export function startMission(l) {
   lesson = l;
   steps = buildMission(l);
+  prefetchLesson(l);
   index = 0; correct = 0; skipped = 0;
   $('practice-lesson-title').textContent = l.title;
   document.getElementById('practice-feedback')?.remove();

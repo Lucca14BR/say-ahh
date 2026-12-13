@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildMission, speechMatches, gradedCount, percentOf, shuffle, MISSION_TIP_TYPES, orderMatches, retryStep } from '../public/js/missions.js';
 import { upgradeLesson } from '../public/js/lesson-schema.js';
 import { BEGINNER } from '../public/js/lessons-beginner.js';
+import { photoQuery } from '../public/js/photos.js';
 
 const lesson = BEGINNER[0];   // 'b-welcome': 8 palavras, 3 com pic, 5 frases, 2 diálogos, dica
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -194,4 +195,13 @@ test('nota em porcentagem, sem dividir por zero', () => {
   assert.equal(percentOf(4, 5), 80);
   assert.equal(percentOf(0, 5), 0);
   assert.equal(percentOf(0, 0), 100);
+});
+
+test('cartões e "o que significa?" levam a busca da foto da palavra (ou null)', () => {
+  const steps = buildMission(lesson, seeded());
+  for (const s of steps.filter((x) => x.type === 'learn' || x.type === 'choose')) {
+    const v = lesson.vocab.find((x) => x.en === s.en);
+    assert.equal(s.photoQ, photoQuery(lesson, v), s.en);
+  }
+  assert.ok(steps.filter((x) => x.type === 'learn').some((s) => s.photoQ), 'alguma palavra tem foto');
 });

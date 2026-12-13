@@ -14,6 +14,7 @@ import { buildHomePrompt } from './lib/home.js';
 import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
 import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
+import { geminiKeyProblem, isBadGeminiKey } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -24,6 +25,9 @@ if (isPlaceholder(API_KEY)) {
   console.error('Falta a chave. Crie o arquivo .env com GEMINI_API_KEY=... (veja .env.example).');
   process.exit(1);
 }
+
+const keyProblem = geminiKeyProblem(API_KEY);
+if (keyProblem) console.error(`Atenção: ${keyProblem}`);
 
 const DG_KEY = process.env.DEEPGRAM_API_KEY;
 const DG_URL = process.env.DEEPGRAM_URL || 'https://api.deepgram.com'; // trocável só para testes
@@ -387,6 +391,7 @@ function friendlyError(err) {
     return [502, 'Não consegui usar o Deepgram (voz ou microfone). Veja o terminal.'];
   }
   if (err?.status === 413) return [413, 'O áudio ficou grande demais.'];
+  if (!(err instanceof VoiceError) && isBadGeminiKey(err)) return [502, geminiKeyProblem(API_KEY) || 'O Gemini recusou a chave. Confira GEMINI_API_KEY no arquivo .env (use uma chave do Google AI Studio, que começa com "AIza").'];
   if (isQuota(err)) return [429, 'O limite de uso do Gemini (plano gratuito) acabou por hoje. Tente mais tarde ou ative o faturamento na conta.'];
   return [500, 'Erro ao falar com o Gemini. Veja o terminal.'];
 }
@@ -436,12 +441,13 @@ const server = http.createServer(async (req, res) => {
         if (err.code === 'ENOENT') return res.writeHead(404).end('Não encontrado');
         throw err;
       }
-      res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
+      // no-cache: o navegador sempre confere se o arquivo mudou (sem isso ele guardava o CSS e os ícones antigos).
+      res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
       return res.end(data);
     }
     res.writeHead(404).end('Não encontrado');
   } catch (err) {
-    console.error(errText(err).slice(0, 400));
+    console.error(isBadGeminiKey(err) && !(err instanceof VoiceError) ? 'O Gemini recusou a chave (401). Veja o aviso no começo deste terminal.' : errText(err).slice(0, 400));
     const [status, message] = friendlyError(err);
     sendJson(res, status, { error: message });
   }

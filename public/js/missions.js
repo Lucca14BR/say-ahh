@@ -10,6 +10,7 @@ export function shuffle(list, rng = Math.random) {
 }
 
 import { upgradeLesson } from './lesson-schema.js';
+import { photoQuery } from './photos.js';
 
 // Passos sem resposta para acertar: não entram na nota.
 export const MISSION_TIP_TYPES = ['learn', 'tip', 'phrases'];
@@ -57,7 +58,7 @@ export function buildMission(rawLesson, rng = Math.random) {
   const ph = (i) => phrases[i % phrases.length];
   const used = new Set();
 
-  const learn = (v) => ({ type: 'learn', en: v.en, pt: v.pt, emoji: v.emoji, example: v.example, pic: v.pic === true });
+  const learn = (v) => ({ type: 'learn', en: v.en, pt: v.pt, emoji: v.emoji, example: v.example, pic: v.pic === true, photoQ: photoQuery(lesson, v) });
   const picture = (v) => {
     const others = shuffle(vocab.filter((o) => o.emoji !== v.emoji).map((o) => o.emoji), rng);
     const unique = [...new Set(others)].slice(0, 3);
@@ -65,7 +66,7 @@ export function buildMission(rawLesson, rng = Math.random) {
   };
   const choose = (v) => {
     const wrong = shuffle(vocab.filter((o) => o.pt !== v.pt).map((o) => o.pt), rng).slice(0, 2);
-    return { type: 'choose', en: v.en, emoji: v.emoji, answer: v.pt, options: shuffle([v.pt, ...wrong], rng) };
+    return { type: 'choose', en: v.en, emoji: v.emoji, photoQ: photoQuery(lesson, v), answer: v.pt, options: shuffle([v.pt, ...wrong], rng) };
   };
 
   const steps = [];

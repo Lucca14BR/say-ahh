@@ -3,6 +3,7 @@ import { $, el } from './dom.js';
 import { app } from './app-state.js';
 import { profile, settings } from './store.js';
 import { LEVELS, levelOrDefault } from './levels.js';
+import { isSoundOn } from './sfx-spec.js';
 
 const GOALS = [
   { id: 'consultorio', label: 'Consultório' },
@@ -34,6 +35,7 @@ export function openSettings() {
   $('textModel').replaceChildren(...app.cfg.textModels.map((m) => { const o = el('option', '', m); o.value = m; return o; }));
   $('textModel').value = app.cfg.textModels.includes(s.textModel) ? s.textModel : app.cfg.defaults.textModel;
   $('tutorOn').checked = s.tutor !== false;
+  $('soundOn').checked = isSoundOn(s);
   draw();
   $('settings').showModal();
 }
@@ -43,7 +45,7 @@ export function initSettings() {
   $('saveSettings').addEventListener('click', () => {
     const name = $('set-name').value.trim();
     profile.save({ name: name || profile.get().name, level: draft.level, goal: draft.goal });
-    settings.save({ textModel: $('textModel').value, tutor: $('tutorOn').checked });
+    settings.save({ textModel: $('textModel').value, tutor: $('tutorOn').checked, sound: $('soundOn').checked });
     $('settings').close();
     app.refresh();
   });
