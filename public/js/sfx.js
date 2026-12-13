@@ -1,5 +1,5 @@
 // Toca os sons do app com Web Audio (sem arquivos). Falha em silêncio: o som nunca pode travar o app.
-import { SOUNDS, isSoundOn } from './sfx-spec.js';
+import { SOUNDS, isSoundOn, RING_PERIOD_S } from './sfx-spec.js';
 import { settings } from './store.js';
 
 let ctx = null;
@@ -40,6 +40,19 @@ export function play(name) {
       osc.stop(end + 0.02);
     }
   } catch { /* sem som */ }
+}
+
+// Toque de telefone em repetição (e vibração no celular) até alguém chamar stopRing().
+let ringTimer = null;
+export function startRing() {
+  stopRing();
+  const once = () => { play('ring'); try { navigator.vibrate?.([400, 200, 400]); } catch { /* sem vibração */ } };
+  once();
+  ringTimer = setInterval(once, RING_PERIOD_S * 1000);
+}
+export function stopRing() {
+  if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
+  try { navigator.vibrate?.(0); } catch { /* sem vibração */ }
 }
 
 // Todo botão faz um "toc" suave. Um botão pode escolher outro som (data-sfx="pick") ou nenhum (data-sfx="none").

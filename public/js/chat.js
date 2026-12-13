@@ -7,6 +7,8 @@ import { profile, settings, progress, history as store, review } from './store.j
 import { MIN_MESSAGES_FOR_XP } from './progress.js';
 import { speakState, SPEAK_TEXT, shouldAutoListen } from './speak-mode.js';
 import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe, openStream, streamSupported } from './voice.js';
+import { startRing, stopRing, play as playSfx } from './sfx.js';
+import { callView, formatDuration } from './call.js';
 import { CHAR_UI, addFamilyBubble, addUserBubble, addNarration, addPhoto } from './bubbles.js';
 import { SCENARIOS, scenarioById, scenarioMode } from './scenarios.js';
 import { PHRASE_GROUPS } from './phrases.js';
@@ -28,6 +30,9 @@ let clinic = null;              // estado da consulta aberta
 let mic = null;                 // gravação em andamento
 let micStarting = false;
 let loop = 0;                   // identifica o laço da conversa em casa: um laço velho nunca mexe na conversa nova
+let callPhase = null;           // ligação: 'ringing' (tocando) | 'active' (em chamada) | null
+let callMuted = false;          // microfone desligado durante a ligação
+let callStartedAt = 0;
 let transcribing = false;       // o servidor está transformando a voz em texto
 let speakOn = false;            // Modo fala ligado
 let idleSince = Date.now();     // desde quando a conversa está esperando a usuária
@@ -381,6 +386,7 @@ function openClinic() {
   running = true;
   updateToggle();
   const c = clinic;
+  if (modeNow() === 'phone') { armNudge(); return; }   // o toque do telefone já foi a abertura: a Dra. atende e fala primeiro
   const text = openingLine(current.members.map((m) => cfg().characters[m].name), modeNow());
   pushEntry('narrator', stripStars(text));
   c.busy++;
@@ -561,6 +567,7 @@ function showConv(open) {
 }
 
 function openConversation(p) {
+  endCall();
   if (current) { stopConversation(); finishSession({ show: false }); }
   const kind = p.kind === 'family' ? scenarioKind() : 'home';
   const mode = kind === 'clinic' ? scenarioMode(settings.get().scenarioId) : 'visit';
@@ -572,19 +579,21 @@ function openConversation(p) {
   mountStage(kind, current.members, cfg());
   applySpeakMode();
   resetSuggest();
-  $('chat-name').textContent = p.label;
+  $('chat-name').textContent = mode === 'visit' ? p.label : cfg().characters[current.members[0]].name;   // ligação e WhatsApp: o nome de quem fala
   $('chat-sub').textContent = names(current.members);
   $('chat-group').innerHTML = current.members.map((m) => `<svg><use href="#${CHAR_UI[m].av}"/></svg>`).join('');
   closePhrases();
   showConv(true);
   updateToggle();
-  if (isClinic()) openClinic();   // na consulta a família espera a Dra. falar
+  if (isClinic() && mode === 'phone') startCall();   // ligação: toca primeiro, a Dra. atende
+  else if (isClinic()) openClinic();   // na consulta a família espera a Dra. falar
   else startConversation();       // em casa a família já começa a falar ao entrar
 }
 
 // Voltar aos contatos (celular) ou trocar de conversa: encerra, guarda e mostra o resumo.
 function leaveConversation() {
   if (!current) return;
+  endCall();
   stopConversation();
   finishSession({ show: true });
   clinic = null; current = null;
@@ -594,6 +603,8 @@ function leaveConversation() {
 // Saiu da tela de conversa no meio dela: para o áudio e guarda no histórico sem abrir janela.
 export function pauseChat() {
   if (!current) return;
+  if (callPhase === 'ringing') { endCall(); clinic = null; current = null; showConv(false); return; }   // ligação não atendida: some
+  endCall();
   if (mic) mic.stop();
   stopConversation();
   finishSession({ show: false });
@@ -613,7 +624,7 @@ async function onMicClick({ auto = false } = {}) {
   micStarting = true;
   const gen = micGen;
   let ctl;
-  try { ctl = await startRecording(auto ? { silenceMs: 1000 } : undefined); }
+  try { ctl = await startRecording(auto ? { silenceMs: callPhase === 'active' ? 800 : 1000 } : undefined); }
   catch { addError('Não consegui usar o microfone. Permita o acesso nas configurações do navegador.'); return; }
   finally { micStarting = false; }
   if (gen !== micGen) { ctl.stop(); return; }   // a conversa acabou enquanto o navegador pedia permissão
@@ -649,12 +660,13 @@ async function onMicClick({ auto = false } = {}) {
 // A cena com um botão de microfone grande. Ao gravar, o botão fica verde piscando com "FALE".
 // Com "Automático" ligado, o microfone abre sozinho quando a família termina de falar (como uma ligação).
 const micReady = () => Boolean(cfg().voiceReady && micSupported());
+const speakWanted = () => speakOn || callPhase === 'active';   // numa ligação o Modo fala liga sozinho
 const speakAllowed = () => micReady() && !isText();
 const turnBased = () => Boolean(current && (current.kind === 'person' || isClinic()));
 
 function applySpeakMode() {
   const can = speakAllowed();
-  const on = speakOn && can;
+  const on = speakWanted() && can;
   $('conv-live').classList.toggle('speak-mode', on);
   $('speak-panel').hidden = !on;
   $('speak-toggle').hidden = !can;
@@ -666,10 +678,12 @@ function applySpeakMode() {
 }
 
 function speakTick() {
-  if (!speakOn || !current || $('speak-panel').hidden) return;
+  if (callPhase === 'active') $('call-time').textContent = formatDuration((Date.now() - callStartedAt) / 1000);
+  if (!speakWanted() || !current || $('speak-panel').hidden) return;
   const state = speakState({
     recording: Boolean(mic) || micStarting,
     transcribing,
+    muted: callMuted,
     thinking: Boolean(chatLog().querySelector('.typing-row')),
     speaking: audioPlaying() || Boolean(clinic && clinic.busy > 0),
   });
@@ -682,10 +696,63 @@ function speakTick() {
     $('stage').classList.toggle('is-thinking', state === 'thinking' || state === 'transcribing');
   }
   if (state !== 'idle') idleSince = Date.now();
-  if (shouldAutoListen({ auto: settings.get().autoListen === true, state, turnBased: turnBased(), entries: history.length, lastAutoEntries, micReady: micReady(), idleMs: Date.now() - idleSince })) {
+  if (shouldAutoListen({ auto: settings.get().autoListen === true || callPhase === 'active', state, turnBased: turnBased(), entries: history.length, lastAutoEntries, micReady: micReady(), idleMs: Date.now() - idleSince })) {
     lastAutoEntries = history.length;
     onMicClick({ auto: true });
   }
+}
+
+// ---------- Ligação (telefone) ----------
+// A ligação toca, a Dra. atende, conversa e desliga. Durante a chamada o Modo fala e o automático ligam sozinhos.
+function paintCall() {
+  const v = callView({ phase: callPhase, muted: callMuted });
+  $('call-screen').hidden = !v.screen;
+  $('call-bar').hidden = !v.bar;
+  $('call-mute').querySelector('span').textContent = v.muteLabel;
+  $('call-mute').querySelector('use').setAttribute('href', callMuted ? '/icons.svg#i-mic-off' : '/icons.svg#i-mic');
+  $('call-mute').classList.toggle('on', callMuted);
+  $('call-mute').setAttribute('aria-pressed', String(callMuted));
+}
+
+function startCall() {
+  const id = current.members[0];
+  callPhase = 'ringing';
+  callMuted = false;
+  $('call-name').textContent = cfg().characters[id].name;
+  $('call-avatar').innerHTML = `<svg><use href="#${CHAR_UI[id].av}"/></svg>`;
+  paintCall();
+  startRing();
+}
+
+function answerCall() {
+  if (callPhase !== 'ringing') return;
+  stopRing();
+  callPhase = 'active';
+  callStartedAt = Date.now();
+  lastAutoEntries = -1;     // o microfone já abre sozinho para a Dra. dizer "Hello"
+  idleSince = Date.now();
+  paintCall();
+  openClinic();
+  applySpeakMode();
+}
+
+function endCall() {
+  stopRing();
+  const was = callPhase;
+  callPhase = null;
+  callMuted = false;
+  paintCall();
+  if (was) applySpeakMode();
+}
+
+function hangUp() { playSfx('hangup'); leaveConversation(); }
+function declineCall() { leaveConversation(); }
+
+function toggleMute() {
+  callMuted = !callMuted;
+  if (callMuted) { micGen++; if (mic) mic.stop(); }   // o que estava sendo gravado é descartado
+  else lastAutoEntries = -1;
+  paintCall();
 }
 
 // ---------- frases úteis ("Preciso de ajuda") ----------
@@ -801,7 +868,7 @@ function paintSuggest() {
 }
 
 function applyStageVisibility() {
-  const hidden = (settings.get().stageHidden === true && !speakOn) || isText();   // no WhatsApp não há cena; no Modo fala a cena sempre aparece
+  const hidden = (settings.get().stageHidden === true && !speakWanted()) || isText();   // no WhatsApp não há cena; no Modo fala a cena sempre aparece
   $('stage').hidden = hidden;
   $('stage-toggle').classList.toggle('off', hidden);
   $('stage-toggle').setAttribute('aria-pressed', String(!hidden));
@@ -835,6 +902,10 @@ export function initChat() {
   $('back').addEventListener('click', leaveConversation);
   $('mic').addEventListener('click', () => onMicClick());
   $('speak-mic').addEventListener('click', () => onMicClick());
+  $('call-answer').addEventListener('click', answerCall);
+  $('call-decline').addEventListener('click', declineCall);
+  $('call-hangup').addEventListener('click', hangUp);
+  $('call-mute').addEventListener('click', toggleMute);
   $('speak-toggle').addEventListener('click', () => { speakOn = !speakOn; settings.save({ speakMode: speakOn }); applySpeakMode(); });
   $('speak-auto').addEventListener('change', (e) => { settings.save({ autoListen: e.target.checked }); idleSince = Date.now(); });
   speakOn = settings.get().speakMode === true;

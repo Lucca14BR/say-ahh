@@ -797,3 +797,38 @@ button:not(:disabled):active { transform: scale(.96); }
   .stage.is-thinking .actor { animation: none; }
 }
 @media (max-width: 720px) { .conv-live.speak-mode .stage { height: clamp(150px, 27vh, 230px); } }
+
+/* ===== Ligação (telefone) ===== */
+.call-screen {
+  position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  gap: 24px; padding: 12vh 24px max(36px, env(safe-area-inset-bottom)); border-radius: 18px; overflow: hidden; color: #fff; text-align: center;
+  background: radial-gradient(120% 80% at 50% 0%, #3a6fd8 0%, #1f3f93 55%, #162a66 100%);
+}
+.call-screen[hidden], .call-bar[hidden] { display: none; }
+.call-who { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 4vh; }
+.call-who strong { font-size: 30px; line-height: 1.1; }
+.call-who > span { font-size: 15px; font-weight: 700; opacity: .85; }
+.call-avatar { width: 124px; height: 124px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.3); margin-bottom: 10px; }
+.call-avatar svg { width: 112px; height: 112px; }
+.call-ring { position: absolute; left: 50%; top: calc(12vh + 4vh + 62px); width: 124px; height: 124px; transform: translate(-50%, -50%); pointer-events: none; }
+.call-ring i { position: absolute; inset: 0; border-radius: 50%; border: 3px solid rgba(255,255,255,.55); animation: call-pulse 2.4s ease-out infinite; }
+.call-ring i:nth-child(2) { animation-delay: .8s; }
+.call-ring i:nth-child(3) { animation-delay: 1.6s; }
+@keyframes call-pulse { from { transform: scale(1); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+.call-actions { position: relative; z-index: 1; width: 100%; max-width: 340px; display: flex; justify-content: space-between; }
+.call-btn { display: flex; flex-direction: column; align-items: center; gap: 10px; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
+.call-btn b { font-size: 14px; }
+.call-circle { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 8px 22px rgba(0,0,0,.35); }
+.call-circle .ic { width: 34px; height: 34px; }
+.call-btn.decline .call-circle { background: #e5484d; }
+.call-btn.answer .call-circle { background: #1fbf6b; animation: call-wiggle 1.1s ease-in-out infinite; }
+.call-btn:active .call-circle { transform: scale(.94); }
+@keyframes call-wiggle { 0%, 55%, 100% { transform: rotate(0); } 62% { transform: rotate(-14deg); } 70% { transform: rotate(12deg); } 78% { transform: rotate(-10deg); } 86% { transform: rotate(6deg); } }
+.call-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0 0; }
+.call-time { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--ink, #1a2540); }
+.call-pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #d3def0; background: #fff; color: var(--primary); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.call-pill .ic { width: 20px; height: 20px; }
+.call-pill.on { background: #fff3d6; border-color: #f0c35a; color: #8a5a00; }
+.call-pill.hang { background: #e5484d; border-color: #e5484d; color: #fff; }
+.speak-panel[data-state="muted"] .speak-mic { background: linear-gradient(135deg, #b5bdcf, #c8cfde); box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .call-ring i, .call-btn.answer .call-circle { animation: none; } }

@@ -144,6 +144,14 @@
                   <button id="toggle" class="toggle-btn" type="button"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-play"/></svg><span>Iniciar</span></button>
                 </div>
               </div>
+              <div class="call-screen" id="call-screen" hidden>
+                <div class="call-ring" aria-hidden="true"><i></i><i></i><i></i></div>
+                <div class="call-who"><div class="call-avatar" id="call-avatar" aria-hidden="true"></div><strong id="call-name">—</strong><span id="call-sub">está ligando para o consultório…</span></div>
+                <div class="call-actions">
+                  <button type="button" id="call-decline" class="call-btn decline" data-sfx="none"><span class="call-circle"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-phone-off"/></svg></span><b>Recusar</b></button>
+                  <button type="button" id="call-answer" class="call-btn answer" data-sfx="none"><span class="call-circle"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-phone"/></svg></span><b>Atender</b></button>
+                </div>
+              </div>
               <div class="stage" id="stage" role="img" aria-label="Cena: a família no consultório"></div>
               <div id="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
               <div class="sheet" id="phrases-sheet" hidden>
@@ -153,6 +161,11 @@
                 <div class="sheet-foot">Toque na frase para colocar no campo de mensagem. Toque no alto-falante para ouvir.</div>
               </div>
               <div class="suggest-strip" id="suggest-strip" hidden></div>
+              <div class="call-bar" id="call-bar" hidden>
+                <button type="button" id="call-mute" class="call-pill" aria-pressed="false" data-sfx="none"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-mic"/></svg><span>Mudo</span></button>
+                <span class="call-time" id="call-time" aria-label="Duração da ligação">0:00</span>
+                <button type="button" id="call-hangup" class="call-pill hang" data-sfx="none"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-phone-off"/></svg><span>Desligar</span></button>
+              </div>
               <div class="speak-panel" id="speak-panel" data-state="idle" hidden>
                 <button type="button" id="speak-mic" class="speak-mic" aria-label="Falar em inglês"><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-mic"/></svg><span id="speak-big">Toque e fale</span></button>
                 <p class="speak-hint" id="speak-hint" aria-live="polite">Sua vez de responder em inglês</p>

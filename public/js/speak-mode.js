@@ -1,11 +1,12 @@
 // "Modo fala": a cena com um botão de microfone grande. Aqui fica só a lógica (sem DOM), testável no Node.
 
 // Em que etapa a conversa está, do ponto de vista de quem fala.
-export function speakState({ recording, transcribing, thinking, speaking } = {}) {
+export function speakState({ recording, transcribing, thinking, speaking, muted } = {}) {
   if (recording) return 'listening';
   if (transcribing) return 'transcribing';
   if (speaking) return 'speaking';
   if (thinking) return 'thinking';
+  if (muted) return 'muted';
   return 'idle';
 }
 
@@ -16,6 +17,7 @@ export const SPEAK_TEXT = {
   transcribing: { big: 'Entendendo…', hint: 'Só um instante' },
   thinking: { big: 'Pensando…', hint: 'A resposta já vem' },
   speaking: { big: 'Ouça', hint: 'Escute com atenção' },
+  muted: { big: 'Mudo', hint: 'Microfone desligado. Toque em Ativar microfone para falar' },
 };
 
 export const AUTO_PAUSE_MS = 600;
