@@ -18,6 +18,12 @@ export const SOUNDS = {
   soft: [n(392, 0, 0.2, 0.12, 'triangle'), n(330, 0.15, 0.22, 0.12, 'triangle'), n(262, 0.3, 0.4, 0.12, 'triangle')],   // quase lá: descida gentil
 };
 
+// Toque de telefone: dois toques e uma pausa, repetidos a cada RING_PERIOD_S segundos enquanto a ligação não é atendida.
+const ringBurst = (at) => [0, 1, 2, 3, 4].map((i) => n(i % 2 ? 1046 : 880, at + i * 0.09, 0.08, 0.12, 'triangle'));
+SOUNDS.ring = [...ringBurst(0), ...ringBurst(0.65)];
+SOUNDS.hangup = [n(520, 0, 0.14, 0.12, 'triangle'), n(520, 0.2, 0.14, 0.12, 'triangle'), n(390, 0.42, 0.26, 0.12, 'triangle')];
+export const RING_PERIOD_S = 3;
+
 export const soundNames = () => Object.keys(SOUNDS);
 export const soundLength = (name) => Math.max(...SOUNDS[name].map((x) => x.at + x.dur));
 // O som vem ligado; só desliga se a pessoa desmarcou nas configurações.
