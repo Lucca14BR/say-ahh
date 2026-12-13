@@ -57,11 +57,11 @@ const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
 // Personagens.
 //  voice: modelo de voz do Deepgram (Aura-2). O sotaque vem da própria voz.
 //  pitch: quanto subir o tom da voz (1 = normal). O Deepgram não tem voz de criança; o servidor sobe o tom do
-//         áudio (lib/wav.js) e o navegador mantém o ritmo. Alex (15 anos) usa 1.22; a Lily ficou com a voz natural (1).
+//         áudio (lib/wav.js) e o navegador mantém o ritmo. Alex (15 anos) usa 1.1 (voz de adolescente, ainda um pouco grave); a Lily ficou com a voz natural (1).
 const CHARACTERS = {
   emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', pitch: 1, age: 42, job: 'Professora', likes: 'Organiza tudo e pergunta como foi o dia de cada um.', personality: 'Emma, 42, a school teacher. Warm, organized mom, asks about everyone\'s day.' },
   mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', pitch: 1, age: 45, job: 'Engenheiro', likes: 'Calmo, dá conselhos e faz piadas sobre o trabalho.', personality: 'Mark, 45, an engineer. Calm, friendly dad, likes to give advice and jokes about work.' },
-  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', pitch: 1.22, age: 15, job: 'Estudante', likes: 'Adora videogames e é brincalhão.', personality: 'Alex, 15, a high-school student. Playful teenage son, casual and funny, likes video games.' },
+  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', pitch: 1.1, age: 15, job: 'Estudante', likes: 'Adora videogames e é brincalhão.', personality: 'Alex, 15, a high-school student. Playful teenage son, casual and funny, likes video games.' },
   lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', pitch: 1, age: 10, job: 'Estudante', likes: 'Curiosa, ama desenhar e adora animais.', personality: 'Lily, 10, a fourth-grade student. Cheerful, curious daughter, loves drawing and animals.' },
 };
 // Voz do tutor (só áudio: ele não entra na conversa da família).
