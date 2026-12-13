@@ -9,6 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { transcript as buildTranscript, buildClinicPrompt, normalizeClinicTurn, lastFamilySpeaker, canNarrate, retryIfEmpty } from './lib/clinic.js';
 import { createPexels, cleanQuery } from './lib/pexels.js';
+import { levelOrDefault, buildTutorSystem } from './lib/levels.js';
+import { buildHomePrompt } from './lib/home.js';
+import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
+import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
+import { randomBytes } from 'node:crypto';
+import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -19,6 +25,9 @@ if (isPlaceholder(API_KEY)) {
   console.error('Falta a chave. Crie o arquivo .env com GEMINI_API_KEY=... (veja .env.example).');
   process.exit(1);
 }
+
+const keyProblem = geminiKeyProblem(API_KEY);
+if (keyProblem) console.error(`Atenção: ${keyProblem}`);
 
 const DG_KEY = process.env.DEEPGRAM_API_KEY;
 const DG_URL = process.env.DEEPGRAM_URL || 'https://api.deepgram.com'; // trocável só para testes
@@ -85,45 +94,9 @@ const transcript = (history) => buildTranscript(history, CHARACTERS);
 const LOW_THINKING = { thinkingLevel: ThinkingLevel.LOW }; // os modelos Gemini 3 "pensam" no máximo por padrão: lento demais
 
 // Diretor: escolhe quem fala a seguir e escreve a fala.
-async function pickNextLine(familyIds, history, model) {
+async function pickNextLine(familyIds, history, model, level) {
   const lastSpeaker = history.length ? history[history.length - 1].speaker : null;
-  const cast = familyIds
-    .map((id) => `- ${id}: ${CHARACTERS[id].name}, ${CHARACTERS[id].role}. ${CHARACTERS[id].personality}`)
-    .join('\n');
-  const solo = familyIds.length === 1;
-
-  const system = (solo
-    ? [
-        'You are chatting one-on-one, in English, with a friend (the "Guest") who is practicing English.',
-        'You are:',
-        cast,
-        'Rules:',
-        '- Write ONE short line (max 20 words) in simple, natural English.',
-        '- Greet only at the very start. Afterwards, react to what the Guest said and keep the topic going.',
-        '- Often finish with a simple question so the Guest can answer.',
-        `- Return only JSON: {"speaker": "${familyIds[0]}", "line": "<the line>"}`,
-      ]
-    : [
-        'You write a family conversation at home, in English, for an English learner.',
-        'The family is the HOST. The "Guest" is a friend of the family who is visiting and is practicing English.',
-        'Family members never speak as the Guest, and never thank the Guest for "having" them: they are at their own home.',
-        'Cast (the family):',
-        cast,
-        'Rules:',
-        '- Write ONE short line (max 20 words) in simple, natural English.',
-        '- The greeting happens only at the start. Never greet or say "welcome" again after the conversation has begun.',
-        '- Continue the current topic naturally; react to what the last speaker said. Do not restart the conversation.',
-        '- Do not let the same character speak twice in a row.',
-        '- Sometimes ask the Guest a simple question about their own day or opinion.',
-        '- Return only JSON: {"speaker": "<id from the cast>", "line": "<the line>"}',
-      ]
-  ).join('\n');
-
-  // Só as últimas falas: mais rápido e o diretor não se perde.
-  const recent = history.slice(-16);
-  const contents = recent.length
-    ? `Conversation so far (latest last):\n${transcript(recent)}\n\nWho speaks next and what do they say?`
-    : 'The conversation is starting. Who speaks first and what do they say?';
+  const { system, contents } = buildHomePrompt({ familyIds, characters: CHARACTERS, history, level });
 
   const response = await ai.models.generateContent({
     model,
@@ -140,11 +113,11 @@ async function pickNextLine(familyIds, history, model) {
 }
 
 // Diretor do cenário "consulta": a família responde à Dra.; devolve também narração, busca de foto e fim de rodada.
-async function pickClinicLine(members, history, { topic, nudge, withImages, shownImages }, model) {
+async function pickClinicLine(members, history, { topic, nudge, withImages, shownImages, level }, model) {
   const lastSpeaker = lastFamilySpeaker(history, members);
   const allowNarration = canNarrate(history, members);   // a narração é rara: regra no código, não só no prompt
   const { system, contents } = buildClinicPrompt({
-    members, characters: CHARACTERS, history, topic, nudge, withImages, allowNarration, shownImages,
+    members, characters: CHARACTERS, history, topic, nudge, withImages, allowNarration, shownImages, level,
   });
   return retryIfEmpty(async () => {
     const response = await ai.models.generateContent({
@@ -158,22 +131,10 @@ async function pickClinicLine(members, history, { topic, nudge, withImages, show
   });
 }
 
-// Tutor: corrige UMA mensagem da Dra. Patrícia (gramática e vocabulário).
+// Tutor: corrige UMA mensagem da Dra. Patrícia (gramática e vocabulário). O texto do prompt está em lib/levels.js.
 // Ele NÃO julga pronúncia: um teste mostrou que a IA escutando o áudio inventa dicas. O sinal de
 // pronúncia que o app mostra vem do Deepgram (confiança por palavra), não do tutor.
-const TUTOR_SYSTEM = [
-  'You are a kind English tutor for a Brazilian Portuguese speaker (a dentist named Patrícia) who is practicing conversation with a friendly family.',
-  'You review ONE message she just typed or said.',
-  'Rules:',
-  '- Be encouraging and brief. Never nitpick: ignore capitalization, punctuation and small slips that do not matter in a conversation.',
-  '- "corrected": the natural way to say it in English, same meaning and simple level. If there is nothing worth fixing, set "ok": true and "corrected": "".',
-  '- "tip": ONE short tip in Brazilian Portuguese about the main grammar or vocabulary fix (max 20 words). Empty when ok.',
-  '- If the message was SPOKEN, its text comes from speech recognition, which can mishear words. The recognizer was unsure about the words listed under "Unsure words". Never treat those words as her grammar mistakes.',
-  '- If an unsure word was probably a similar-sounding word that fits the context better (for example "with" instead of "wait"), say so in "tip" in Brazilian Portuguese: the recognizer understood X, maybe she meant Y, so try saying it more clearly. Never claim anything else about how she pronounced it.',
-  '- Return only JSON: {"ok": boolean, "corrected": string, "tip": string}',
-].join('\n');
-
-async function tutorReview({ text, spoken, unclear, familyLine }, model) {
+async function tutorReview({ text, spoken, unclear, familyLine, level }, model) {
   const lines = [
     `Her message: "${text}"`,
     `How she gave it: ${spoken ? 'spoken (text from speech recognition)' : 'typed'}`,
@@ -184,7 +145,7 @@ async function tutorReview({ text, spoken, unclear, familyLine }, model) {
   const response = await ai.models.generateContent({
     model,
     contents: lines.join('\n'),
-    config: { systemInstruction: TUTOR_SYSTEM, responseMimeType: 'application/json', thinkingConfig: LOW_THINKING },
+    config: { systemInstruction: buildTutorSystem(level), responseMimeType: 'application/json', thinkingConfig: LOW_THINKING },
   });
   const d = JSON.parse(response.text);
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -297,7 +258,8 @@ async function readBody(req) {
 // ---------- rotas ----------
 // POST /api/line: devolve só a próxima fala (texto), para o áudio começar rápido.
 async function handleLine(req, res) {
-  const { family = 'mae-pai-filho', history = [], textModel, scenario, topic, nudge, shownImages } = await readBody(req);
+  const { family = 'mae-pai-filho', history = [], textModel, scenario, topic, nudge, shownImages, level } = await readBody(req);
+  const lvl = levelOrDefault(level);
   const preset = PRESETS[family];
   if (!preset) return sendJson(res, 400, { error: 'Composição desconhecida.' });
 
@@ -307,12 +269,12 @@ async function handleLine(req, res) {
     if (preset.kind !== 'family') return sendJson(res, 400, { error: 'A consulta só existe para famílias.' });
     // Buscas de foto que a tela já mostrou (só as últimas, limpas): a IA não repete o assunto.
     const shown = (Array.isArray(shownImages) ? shownImages : []).slice(-6).map(cleanQuery).filter(Boolean);
-    const opts = { topic: String(topic || '').slice(0, 200), nudge: nudge === true, withImages: pexels.enabled, shownImages: shown };
+    const opts = { topic: String(topic || '').slice(0, 200), nudge: nudge === true, withImages: pexels.enabled, shownImages: shown, level: lvl };
     const turn = await withModelFallback(chosen, TEXT_MODELS, (m) => pickClinicLine(preset.members, history, opts, m));
     return sendJson(res, 200, { ...turn, name: CHARACTERS[turn.speaker].name });
   }
 
-  const { speaker, line } = await withModelFallback(chosen, TEXT_MODELS, (m) => pickNextLine(preset.members, history, m));
+  const { speaker, line } = await withModelFallback(chosen, TEXT_MODELS, (m) => pickNextLine(preset.members, history, m, lvl));
   sendJson(res, 200, { speaker, name: CHARACTERS[speaker].name, line });
 }
 
@@ -342,7 +304,7 @@ async function handleTranscribe(req, res) {
 
 // POST /api/tutor: corrige a mensagem da usuária (gramática e vocabulário).
 async function handleTutor(req, res) {
-  const { text, spoken, unclear, familyLine, textModel } = await readBody(req);
+  const { text, spoken, unclear, familyLine, textModel, level } = await readBody(req);
   const clean = String(text || '').trim().slice(0, 500);
   if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
   const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
@@ -351,8 +313,46 @@ async function handleTutor(req, res) {
     spoken: Boolean(spoken),
     unclear: Array.isArray(unclear) ? unclear.slice(0, 3).map((w) => String(w).slice(0, 30)) : [],
     familyLine: String(familyLine || '').slice(0, 300),
+    level: levelOrDefault(level),
   }, m));
   sendJson(res, 200, feedback);
+}
+
+
+// Pede um JSON ao Gemini (o mesmo jeito dos outros diretores) e devolve o objeto, ou null se vier lixo.
+async function askJson(model, { system, contents }) {
+  const response = await ai.models.generateContent({
+    model,
+    contents,
+    config: { systemInstruction: system, responseMimeType: 'application/json', thinkingConfig: LOW_THINKING },
+  });
+  try { return JSON.parse(response.text); } catch { return null; }
+}
+
+// POST /api/summary: 3 ou 4 expressões novas da conversa que acabou. As correções do tutor a tela já tem.
+async function handleSummary(req, res) {
+  const { history, level, scenario, textModel } = await readBody(req);
+  const messages = cleanHistory(history, Object.keys(CHARACTERS));
+  if (!messages.some((m) => m.speaker === 'user')) return sendJson(res, 400, { error: 'Sem mensagem da usuária para resumir.' });
+  const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
+  const prompt = buildSummaryPrompt({
+    history: messages, characters: CHARACTERS, level: levelOrDefault(level), userLabel: scenario === 'clinic' ? 'Doctor' : 'Guest',
+  });
+  const result = await withModelFallback(chosen, TEXT_MODELS, async (m) => normalizeSummary(await askJson(m, prompt)));
+  sendJson(res, 200, result);
+}
+
+// POST /api/lesson: cria uma lição sobre um tema. Se a IA errar o formato, devolve erro e nada é salvo.
+async function handleLesson(req, res) {
+  const { topic, level, textModel } = await readBody(req);
+  const clean = String(topic || '').trim().slice(0, 120);
+  if (clean.length < 3) return sendJson(res, 400, { error: 'Escreva um tema com pelo menos 3 letras.' });
+  const lvl = levelOrDefault(level);
+  const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
+  const prompt = buildLessonPrompt({ topic: clean, level: lvl });
+  const lesson = await withModelFallback(chosen, TEXT_MODELS, async (m) =>
+    normalizeLesson(await askJson(m, prompt), { level: lvl, seed: randomBytes(4).toString('hex') }));
+  sendJson(res, 200, { lesson });
 }
 
 // GET /api/image?q=...: acha uma foto para a busca (já guardada no cache). Falha = {image: null}, nunca erro.
@@ -391,11 +391,15 @@ function friendlyError(err) {
     return [502, 'Não consegui usar o Deepgram (voz ou microfone). Veja o terminal.'];
   }
   if (err?.status === 413) return [413, 'O áudio ficou grande demais.'];
+  if (!(err instanceof VoiceError) && isBadGeminiKey(err)) return [502, geminiKeyProblem(API_KEY) || rejectedKeyMessage()];
   if (isQuota(err)) return [429, 'O limite de uso do Gemini (plano gratuito) acabou por hoje. Tente mais tarde ou ative o faturamento na conta.'];
   return [500, 'Erro ao falar com o Gemini. Veja o terminal.'];
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json; charset=utf-8',
+};
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -403,6 +407,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/speak') return await handleSpeak(req, res);
     if (req.method === 'POST' && req.url === '/api/transcribe') return await handleTranscribe(req, res);
     if (req.method === 'POST' && req.url === '/api/tutor') return await handleTutor(req, res);
+    if (req.method === 'POST' && req.url === '/api/summary') return await handleSummary(req, res);
+    if (req.method === 'POST' && req.url === '/api/lesson') return await handleLesson(req, res);
     if (req.method === 'GET' && req.url.split('?')[0] === '/api/image') return await handleImage(req, res);
     if (req.method === 'GET' && req.url.startsWith('/img/')) return await handleImageFile(req, res);
     if (req.method === 'GET' && req.url === '/api/config') {
@@ -435,12 +441,13 @@ const server = http.createServer(async (req, res) => {
         if (err.code === 'ENOENT') return res.writeHead(404).end('Não encontrado');
         throw err;
       }
-      res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
+      // no-cache: o navegador sempre confere se o arquivo mudou (sem isso ele guardava o CSS e os ícones antigos).
+      res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
       return res.end(data);
     }
     res.writeHead(404).end('Não encontrado');
   } catch (err) {
-    console.error(errText(err).slice(0, 400));
+    console.error(isBadGeminiKey(err) && !(err instanceof VoiceError) ? rejectedKeyMessage() : errText(err).slice(0, 400));
     const [status, message] = friendlyError(err);
     sendJson(res, status, { error: message });
   }
