@@ -7,12 +7,12 @@ import { profile, settings, progress, history as store } from './store.js';
 import { MIN_MESSAGES_FOR_XP } from './progress.js';
 import { playWav, stopAudio, isAudioPlaying, speakText, micSupported, startRecording, transcribe } from './voice.js';
 import { CHAR_UI, addFamilyBubble, addUserBubble, addNarration, addPhoto } from './bubbles.js';
-import { SCENARIOS, scenarioById } from './scenarios.js';
+import { SCENARIOS, scenarioById, scenarioMode } from './scenarios.js';
 import { PHRASE_GROUPS } from './phrases.js';
 import { openSummary } from './summary-ui.js';
 import { addFamilyIntro } from './story.js';
 import { mountStage, stageSay, stageNarrate, stageStop } from './stage.js';
-import { CLINIC, openingLine, shouldShowImage, roundContinues, canNudge, createNudgeTimer } from '/clinic.js';
+import { CLINIC, openingLine, callerCast, shouldShowImage, roundContinues, canNudge, createNudgeTimer } from '/clinic.js';
 
 const PARENT_ROLES = ['mãe', 'pai'];
 
@@ -32,6 +32,8 @@ let micGen = 0;                 // sobe quando a conversa para: gravação em an
 const cfg = () => app.cfg;
 const level = () => profile.get().level;
 const isClinic = () => Boolean(current && current.scenario === 'clinic');
+const modeNow = () => (current?.mode || 'visit');
+const isText = () => modeNow() === 'text';
 const chatLog = () => $('chat-log');
 const scrollDown = () => { const c = chatLog(); c.scrollTop = c.scrollHeight; };
 const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -61,7 +63,7 @@ function scenarioLabel(kind) {
 // ---------- chamadas ao servidor ----------
 const startLine = (extra = {}) => post('/api/line', {
   family: current.id, history: history.slice(), textModel: settings.get().textModel,
-  scenario: current.scenario, topic: currentTopic(), shownImages: clinic?.shown || [], level: level(), ...extra,
+  scenario: current.scenario, mode: modeNow(), topic: currentTopic(), shownImages: clinic?.shown || [], level: level(), ...extra,
 });
 
 function pushEntry(speaker, text) {
@@ -214,8 +216,8 @@ function fail(err) {
 const charPitch = (speaker) => cfg().characters[speaker]?.pitch || 1;
 
 // Sem a chave do Deepgram a conversa segue só em texto: nenhuma fala é pedida e há uma pausa para ler.
-const speakReq = (speaker, text) => (cfg().voiceReady ? post('/api/speak', { speaker, text }).then((d) => d.audio) : Promise.resolve(null));
-const readPause = (text) => new Promise((r) => setTimeout(r, 900 + String(text).length * 35));
+const speakReq = (speaker, text) => (cfg().voiceReady && !isText() ? post('/api/speak', { speaker, text }).then((d) => d.audio) : Promise.resolve(null));
+const readPause = (text) => new Promise((r) => setTimeout(r, isText() ? 500 + String(text).length * 12 : 900 + String(text).length * 35));
 const playAudio = (audio, node, rate, text) => (audio ? playWav(audio, node, { pitch: rate, level: level() }) : readPause(text));
 
 // ---------- conversa: lógica ----------
@@ -327,7 +329,7 @@ async function runTutor(text, familyLine, slot, spoken, unclear) {
   if (settings.get().tutor === false) return;   // ligado por padrão
   const s = session;
   try {
-    const fb = await post('/api/tutor', { text, familyLine, spoken, unclear, textModel: settings.get().textModel, level: level(), scenario: current?.scenario, members: current?.members });
+    const fb = await post('/api/tutor', { text, familyLine, spoken, unclear, textModel: settings.get().textModel, level: level(), scenario: current?.scenario, members: current?.members, mode: modeNow() });
     renderTutor(slot, fb);
     scrollDown();
     if (!fb.ok && (fb.corrected || fb.tip) && s) {
@@ -367,7 +369,7 @@ function openClinic() {
   running = true;
   updateToggle();
   const c = clinic;
-  const text = openingLine(current.members.map((m) => cfg().characters[m].name));
+  const text = openingLine(current.members.map((m) => cfg().characters[m].name), modeNow());
   pushEntry('narrator', stripStars(text));
   c.busy++;
   const sessionNo = c.session;
@@ -381,6 +383,7 @@ function openClinic() {
     } catch (err) { if (alive()) fail(err); }
   })();
   c.playing.then(() => { c.busy = Math.max(0, c.busy - 1); if (clinic === c) armNudge(); });
+  if (modeNow() === 'text') answerClinic();   // no WhatsApp o paciente escreve primeiro, como numa mensagem que chega
 }
 
 // "Iniciar" depois de pausar: não repete nada, só recomeça a contagem.
@@ -548,17 +551,18 @@ function showConv(open) {
 function openConversation(p) {
   if (current) { stopConversation(); finishSession({ show: false }); }
   const kind = p.kind === 'family' ? scenarioKind() : 'home';
-  current = { ...p, scenario: kind, scenarioLabel: p.kind === 'family' ? scenarioLabel(kind) : 'Conversa' };
+  const mode = kind === 'clinic' ? scenarioMode(settings.get().scenarioId) : 'visit';
+  current = { ...p, scenario: kind, mode, members: callerCast(p.members, mode), scenarioLabel: p.kind === 'family' ? scenarioLabel(kind) : 'Conversa' };
   clinic = null; history = []; log = [];
   session = { id: null, userMessages: 0, corrections: [], expressions: [], savedLen: -1, shownLen: -1, counted: false, xpGained: 0 };
   chatLog().replaceChildren(el('div', 'day', 'Hoje'));
-  addFamilyIntro(chatLog(), cfg(), p.members, kind);
-  mountStage(kind, p.members, cfg());
+  addFamilyIntro(chatLog(), cfg(), current.members, kind, mode);
+  mountStage(kind, current.members, cfg());
   applyStageVisibility();
   resetSuggest();
   $('chat-name').textContent = p.label;
-  $('chat-sub').textContent = names(p.members);
-  $('chat-group').innerHTML = p.members.map((m) => `<svg><use href="#${CHAR_UI[m].av}"/></svg>`).join('');
+  $('chat-sub').textContent = names(current.members);
+  $('chat-group').innerHTML = current.members.map((m) => `<svg><use href="#${CHAR_UI[m].av}"/></svg>`).join('');
   closePhrases();
   showConv(true);
   updateToggle();
@@ -674,7 +678,7 @@ async function loadSuggestions() {
   paintSuggest();
   try {
     const { suggestions } = await post('/api/suggest', {
-      history: history.slice(-12), scenario: current.scenario, topic: currentTopic(), level: level(),
+      history: history.slice(-12), scenario: current.scenario, mode: modeNow(), topic: currentTopic(), level: level(),
       textModel: settings.get().textModel, members: current.members,
     });
     if (gen !== suggestGen) return;
@@ -739,7 +743,7 @@ function paintSuggest() {
 }
 
 function applyStageVisibility() {
-  const hidden = settings.get().stageHidden === true;
+  const hidden = settings.get().stageHidden === true || isText();   // no WhatsApp não há cena
   $('stage').hidden = hidden;
   $('stage-toggle').classList.toggle('off', hidden);
   $('stage-toggle').setAttribute('aria-pressed', String(!hidden));

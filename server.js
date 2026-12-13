@@ -17,6 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { buildSuggestPrompt, normalizeSuggestions } from './lib/suggest.js';
 import { shiftWavPitch } from './lib/wav.js';
 import { isAuthorized } from './lib/auth.js';
+import { callerCast } from './public/clinic.js';
 import { appVersion } from './lib/version.js';
 import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
@@ -120,11 +121,13 @@ async function pickNextLine(familyIds, history, model, level) {
 }
 
 // Diretor do cenário "consulta": a família responde à Dra.; devolve também narração, busca de foto e fim de rodada.
-async function pickClinicLine(members, history, { topic, nudge, withImages, shownImages, level }, model) {
+const cleanMode = (m) => (m === 'phone' || m === 'text' ? m : 'visit');
+
+async function pickClinicLine(members, history, { topic, nudge, withImages, shownImages, level, mode = 'visit' }, model) {
   const lastSpeaker = lastFamilySpeaker(history, members);
-  const allowNarration = canNarrate(history, members);   // a narração é rara: regra no código, não só no prompt
+  const allowNarration = mode === 'visit' && canNarrate(history, members);   // a narração é rara (e só na visita): regra no código, não só no prompt
   const { system, contents } = buildClinicPrompt({
-    members, characters: CHARACTERS, history, topic, nudge, withImages, allowNarration, shownImages, level,
+    members, characters: CHARACTERS, history, topic, nudge, withImages, allowNarration, shownImages, level, mode,
   });
   return retryIfEmpty(async () => {
     const response = await ai.models.generateContent({
@@ -266,7 +269,8 @@ async function readBody(req) {
 // ---------- rotas ----------
 // POST /api/line: devolve só a próxima fala (texto), para o áudio começar rápido.
 async function handleLine(req, res) {
-  const { family = 'mae-pai-filho', history = [], textModel, scenario, topic, nudge, shownImages, level } = await readBody(req);
+  const { family = 'mae-pai-filho', history = [], textModel, scenario, topic, nudge, shownImages, level, mode: rawMode } = await readBody(req);
+  const mode = cleanMode(rawMode);
   const lvl = levelOrDefault(level);
   const preset = PRESETS[family];
   if (!preset) return sendJson(res, 400, { error: 'Composição desconhecida.' });
@@ -277,8 +281,9 @@ async function handleLine(req, res) {
     if (preset.kind !== 'family') return sendJson(res, 400, { error: 'A consulta só existe para famílias.' });
     // Buscas de foto que a tela já mostrou (só as últimas, limpas): a IA não repete o assunto.
     const shown = (Array.isArray(shownImages) ? shownImages : []).slice(-6).map(cleanQuery).filter(Boolean);
-    const opts = { topic: String(topic || '').slice(0, 200), nudge: nudge === true, withImages: pexels.enabled, shownImages: shown, level: lvl };
-    const turn = await withModelFallback(chosen, TEXT_MODELS, (m) => pickClinicLine(preset.members, history, opts, m));
+    const opts = { topic: String(topic || '').slice(0, 200), nudge: nudge === true, withImages: pexels.enabled && mode === 'visit', shownImages: shown, level: lvl, mode };
+    const cast = callerCast(preset.members, mode);
+    const turn = await withModelFallback(chosen, TEXT_MODELS, (m) => pickClinicLine(cast, history, opts, m));
     return sendJson(res, 200, { ...turn, name: CHARACTERS[turn.speaker].name });
   }
 
@@ -312,7 +317,7 @@ async function handleTranscribe(req, res) {
 
 // POST /api/tutor: corrige a mensagem da usuária (gramática e vocabulário).
 async function handleTutor(req, res) {
-  const { text, spoken, unclear, familyLine, textModel, level, scenario, members } = await readBody(req);
+  const { text, spoken, unclear, familyLine, textModel, level, scenario, members, mode } = await readBody(req);
   const names = (Array.isArray(members) ? members : []).map((id) => CHARACTERS[id]?.name).filter(Boolean);
   const clean = String(text || '').trim().slice(0, 500);
   if (!clean) return sendJson(res, 400, { error: 'Texto vazio.' });
@@ -323,7 +328,7 @@ async function handleTutor(req, res) {
     unclear: Array.isArray(unclear) ? unclear.slice(0, 3).map((w) => String(w).slice(0, 30)) : [],
     familyLine: String(familyLine || '').slice(0, 300),
     level: levelOrDefault(level),
-    scene: tutorSceneLine(scenario, names),
+    scene: tutorSceneLine(scenario, names, cleanMode(mode)),
   }, m));
   sendJson(res, 200, feedback);
 }
@@ -341,13 +346,13 @@ async function askJson(model, { system, contents }) {
 
 // POST /api/suggest: o tutor sugere 2 ou 3 frases que a Dra. pode dizer agora.
 async function handleSuggest(req, res) {
-  const { history, scenario, topic, level, textModel, members } = await readBody(req);
+  const { history, scenario, topic, level, textModel, members, mode } = await readBody(req);
   const messages = cleanHistory(history, Object.keys(CHARACTERS));
   const family = Array.isArray(members) ? members.filter((m) => m in CHARACTERS) : [];
   const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
   const prompt = buildSuggestPrompt({
     history: messages, characters: CHARACTERS, members: family, scenario: scenario === 'clinic' ? 'clinic' : 'home',
-    topic: String(topic || ''), level: levelOrDefault(level),
+    topic: String(topic || ''), level: levelOrDefault(level), mode: cleanMode(mode),
   });
   const suggestions = await withModelFallback(chosen, TEXT_MODELS, async (m) => normalizeSuggestions(await askJson(m, prompt)));
   sendJson(res, 200, { suggestions });
