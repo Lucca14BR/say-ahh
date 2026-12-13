@@ -1,21 +1,20 @@
 // Áudio: tocar a fala da IA, ler uma frase em voz alta e gravar a voz da usuária.
 import { post } from './api.js';
-import { keepsPitch, rateFor } from './levels.js';
+import { rateFor } from './levels.js';
 
 let currentAudio = null;
 let tutorAudio = null;
 export const isAudioPlaying = () => Boolean(currentAudio && !currentAudio.paused && !currentAudio.ended);
 export const stopAudio = () => { if (currentAudio) currentAudio.pause(); };
 
-// Toca uma fala. rate > 1 deixa a voz mais aguda (é assim que a Lily soa mais jovem). O nível da aluna
-// só mexe na velocidade; o tom só muda para quem já tem a voz alterada.
-export function playWav(base64, bubble, { charRate = 1, level } = {}) {
+// Toca uma fala. O tom (pitch) do personagem já está no áudio; aqui só ajustamos o ritmo pelo nível da aluna,
+// sempre preservando o tom.
+export function playWav(base64, bubble, { pitch = 1, level } = {}) {
   return new Promise((resolve, reject) => {
     const done = () => bubble?.classList.remove('speaking');
     currentAudio = new Audio('data:audio/wav;base64,' + base64);
-    const keep = keepsPitch(charRate);
-    currentAudio.preservesPitch = currentAudio.mozPreservesPitch = currentAudio.webkitPreservesPitch = keep;
-    currentAudio.defaultPlaybackRate = currentAudio.playbackRate = rateFor(level, charRate);
+    currentAudio.preservesPitch = currentAudio.mozPreservesPitch = currentAudio.webkitPreservesPitch = true;
+    currentAudio.defaultPlaybackRate = currentAudio.playbackRate = rateFor(level, pitch);
     currentAudio.onended = () => { done(); resolve(); };
     currentAudio.onpause = () => { done(); resolve(); };   // Parar, ou áudio pausado por fora: a fala termina em vez de ficar pendurada
     currentAudio.onerror = (e) => { done(); reject(e); };

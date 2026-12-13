@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { transcript, buildClinicPrompt, normalizeClinicTurn, lastFamilySpeaker, canNarrate, retryIfEmpty } from '../lib/clinic.js';
+import { transcript, buildClinicPrompt, normalizeClinicTurn, lastFamilySpeaker, canNarrate, retryIfEmpty, currentPatient } from '../lib/clinic.js';
 
 const CHARS = {
   emma: { name: 'Emma', role: 'mãe', personality: 'p1' },
@@ -181,4 +181,60 @@ test('retryIfEmpty: não esconde outros erros nem tenta mais de duas vezes', asy
   calls = 0;
   await assert.rejects(retryIfEmpty(async () => { calls++; throw new Error('empty clinic turn'); }), /empty/);
   assert.equal(calls, 2);
+});
+
+// ---------- paciente atual: quem a Dra. está atendendo continua respondendo ----------
+const FAM = {
+  emma: { name: 'Emma', role: 'mãe', personality: 'p1' },
+  mark: { name: 'Mark', role: 'pai', personality: 'p2' },
+  alex: { name: 'Alex', role: 'filho', personality: 'p4' },
+  lily: { name: 'Lily', role: 'filha', personality: 'p3' },
+};
+const fam = ['emma', 'mark', 'alex', 'lily'];
+const u = (text) => ({ speaker: 'user', text });
+const s = (speaker, text = 'ok') => ({ speaker, text });
+
+test('currentPatient: ninguém foi chamado nem respondeu ainda → ninguém', () => {
+  assert.equal(currentPatient([], fam, FAM), null);
+  assert.equal(currentPatient([s('alex', 'Yes, I am ready.')], fam, FAM), null);
+});
+
+test('currentPatient: quem responde primeiro à Dra. vira o paciente e continua sendo', () => {
+  const h = [u('Please sit in the chair.'), s('mark'), u('Open your mouth.')];
+  assert.equal(currentPatient(h, fam, FAM), 'mark');
+});
+
+test('currentPatient: a Dra. chama alguém pelo nome e ele passa a ser o paciente, mesmo no meio da conversa', () => {
+  const h = [u('Please sit.'), s('mark'), u('I mean Alex'), s('alex'), u('Open your mouth.')];
+  assert.equal(currentPatient(h, fam, FAM), 'alex');
+  assert.equal(currentPatient([...h.slice(0, 3)], fam, FAM), 'alex');
+});
+
+test('currentPatient: o papel também vale ("the daughter", "mom") e o nome tem prioridade sobre o papel', () => {
+  assert.equal(currentPatient([u('Now the daughter, please.')], fam, FAM), 'lily');
+  assert.equal(currentPatient([u('Mom, come here.')], fam, FAM), 'emma');
+  assert.equal(currentPatient([u('Mark, I want to see your son.')], fam, FAM), 'mark');
+});
+
+test('currentPatient: nome só conta como palavra inteira e só de quem está na conversa', () => {
+  assert.equal(currentPatient([u('The market is closed.')], fam, FAM), null);
+  assert.equal(currentPatient([u('Alex, sit.')], ['emma', 'mark'], FAM), null);
+});
+
+test('currentPatient: a cobrança ("still there?") de outro membro não troca o paciente', () => {
+  const h = [u('Alex, sit please.'), s('alex'), s('mark', 'Doctor, are you still there?'), u('Open your mouth.')];
+  assert.equal(currentPatient(h, fam, FAM), 'alex');
+});
+
+test('prompt informa o paciente atual e pede falas de paciente de verdade', () => {
+  const history = [u('Alex, sit please.'), s('alex', 'Okay.'), u('Open your mouth.')];
+  const { system } = buildClinicPrompt({ ...base, members: fam, characters: FAM, history });
+  assert.match(system, /Current patient: Alex \(alex\)/);
+  assert.match(system, /only this person answers/i);
+  assert.match(system, /correction/i);
+});
+
+test('prompt sem paciente definido não inventa um', () => {
+  const { system } = buildClinicPrompt({ ...base, members: fam, characters: FAM, history: [] });
+  assert.doesNotMatch(system, /Current patient:/);
 });

@@ -10,6 +10,8 @@ import { CHAR_UI, addFamilyBubble, addUserBubble, addNarration, addPhoto } from 
 import { SCENARIOS, scenarioById } from './scenarios.js';
 import { PHRASE_GROUPS } from './phrases.js';
 import { openSummary } from './summary-ui.js';
+import { addFamilyIntro } from './story.js';
+import { mountStage, stageSay, stageNarrate, stageStop } from './stage.js';
 import { CLINIC, openingLine, shouldShowImage, roundContinues, canNudge, createNudgeTimer } from '/clinic.js';
 
 const PARENT_ROLES = ['mãe', 'pai'];
@@ -160,6 +162,7 @@ const lastFamilyLine = () => {
 
 function showFamily(speaker, text) {
   const bubble = addFamilyBubble(chatLog(), cfg(), speaker, text);
+  stageSay(speaker, text, bubble);
   // a mensagem da usuária foi "lida" quando a família responde
   chatLog().querySelectorAll('.tick:not(.read)').forEach((t) => t.classList.add('read'));
   scrollDown();
@@ -168,6 +171,7 @@ function showFamily(speaker, text) {
 
 function showNarration(text) {
   const node = addNarration(chatLog(), text);
+  stageNarrate(text, node);
   scrollDown();
   return node;
 }
@@ -207,12 +211,12 @@ function fail(err) {
   updateToggle();
 }
 
-const charRate = (speaker) => cfg().characters[speaker]?.rate || 1;
+const charPitch = (speaker) => cfg().characters[speaker]?.pitch || 1;
 
 // Sem a chave do Deepgram a conversa segue só em texto: nenhuma fala é pedida e há uma pausa para ler.
 const speakReq = (speaker, text) => (cfg().voiceReady ? post('/api/speak', { speaker, text }).then((d) => d.audio) : Promise.resolve(null));
 const readPause = (text) => new Promise((r) => setTimeout(r, 900 + String(text).length * 35));
-const playAudio = (audio, node, rate, text) => (audio ? playWav(audio, node, { charRate: rate, level: level() }) : readPause(text));
+const playAudio = (audio, node, rate, text) => (audio ? playWav(audio, node, { pitch: rate, level: level() }) : readPause(text));
 
 // ---------- conversa: lógica ----------
 // Em família, enquanto uma fala toca, a próxima já é pedida: a conversa flui quase sem pausa.
@@ -236,10 +240,10 @@ async function conversationLoop() {
     try {
       const audio = await audioPromise;
       if (!alive()) return;
-      await playAudio(audio, bubble, charRate(turn.speaker), turn.line);
+      await playAudio(audio, bubble, charPitch(turn.speaker), turn.line);
     } catch (err) { if (my === loop) fail(err); return; }
     if (!alive()) return;
-    if (solo) { running = false; updateToggle(); return; }
+    if (solo) { running = false; updateToggle(); autoSuggest(); return; }
   }
 }
 
@@ -252,6 +256,7 @@ function startConversation() {
 
 function stopConversation() {
   running = false;
+  stageStop();
   pendingLine = null;
   loop++;                // encerra o laço da conversa em casa que ainda esteja esperando a IA
   micGen++;              // uma gravação em andamento é descartada
@@ -274,6 +279,7 @@ function sendUserText(text, fromMic = false, unclear = []) {
   if (!clean || !current) return;
   const familyLine = lastFamilyLine();
   pushEntry('user', clean);
+  resetSuggest();
   session.userMessages++;
   const { slot } = addUserBubble(chatLog(), clean, { fromMic, unclear, onHear: playTutor });
   scrollDown();
@@ -371,7 +377,7 @@ function openClinic() {
     try {
       const audio = await speakReq('narrator', stripStars(text));
       if (!alive()) return;
-      await playAudio(audio, node, cfg().narratorRate || 1, stripStars(text));
+      await playAudio(audio, node, cfg().narratorPitch || 1, stripStars(text));
     } catch (err) { if (alive()) fail(err); }
   })();
   c.playing.then(() => { c.busy = Math.max(0, c.busy - 1); if (clinic === c) armNudge(); });
@@ -415,7 +421,7 @@ async function playTurn(c, turn, isNudge) {
     const node = showNarration(`* ${turn.narration} *`);
     const audio = await narrAudio;
     if (!alive()) return;
-    await playAudio(audio, node, cfg().narratorRate || 1, turn.narration);
+    await playAudio(audio, node, cfg().narratorPitch || 1, turn.narration);
     if (!alive()) return;
   }
   const bubble = showFamily(turn.speaker, turn.line);
@@ -429,7 +435,7 @@ async function playTurn(c, turn, isNudge) {
   });
   const audio = await lineAudio;
   if (!alive()) return;
-  await playAudio(audio, bubble, charRate(turn.speaker), turn.line);
+  await playAudio(audio, bubble, charPitch(turn.speaker), turn.line);
 }
 
 // Uma rodada: a família responde à última mensagem da Dra., em até 2 falas.
@@ -458,7 +464,7 @@ async function runRound(c) {
     if (epoch === c.epoch) fail(err);
   } finally {
     c.busy = Math.max(0, c.busy - 1);
-    if (epoch === c.epoch) armNudge();
+    if (epoch === c.epoch) { armNudge(); autoSuggest(); }
   }
 }
 
@@ -546,6 +552,10 @@ function openConversation(p) {
   clinic = null; history = []; log = [];
   session = { id: null, userMessages: 0, corrections: [], expressions: [], savedLen: -1, shownLen: -1, counted: false, xpGained: 0 };
   chatLog().replaceChildren(el('div', 'day', 'Hoje'));
+  addFamilyIntro(chatLog(), cfg(), p.members, kind);
+  mountStage(kind, p.members, cfg());
+  applyStageVisibility();
+  resetSuggest();
   $('chat-name').textContent = p.label;
   $('chat-sub').textContent = names(p.members);
   $('chat-group').innerHTML = p.members.map((m) => `<svg><use href="#${CHAR_UI[m].av}"/></svg>`).join('');
@@ -617,16 +627,18 @@ async function onMicClick() {
 }
 
 // ---------- frases úteis ("Preciso de ajuda") ----------
-let phraseGroup = PHRASE_GROUPS[0].id;
+const NOW_TAB = { id: 'agora', label: 'Agora' };
+let phraseGroup = NOW_TAB.id;
 
 function renderPhrases() {
   const tabs = $('phrases-tabs'), list = $('phrases-list');
-  tabs.replaceChildren(...PHRASE_GROUPS.map((g) => {
+  tabs.replaceChildren(...[NOW_TAB, ...PHRASE_GROUPS].map((g) => {
     const b = el('button', g.id === phraseGroup ? 'on' : '', g.label);
     b.type = 'button';
     b.addEventListener('click', () => { phraseGroup = g.id; renderPhrases(); });
     return b;
   }));
+  if (phraseGroup === NOW_TAB.id) { renderNow(list); return; }
   const group = PHRASE_GROUPS.find((g) => g.id === phraseGroup);
   list.replaceChildren(...group.phrases.map((p) => {
     const row = el('div', 'phrase-row');
@@ -643,6 +655,96 @@ function renderPhrases() {
   }));
 }
 
+// ---------- sugestão ao vivo do tutor ----------
+// O tutor lê a conversa e propõe 2 ou 3 frases para a Dra. dizer agora. Aparece na aba "Agora" de "Preciso de ajuda"
+// e, se ligado em Configurações, sozinho depois de cada fala da família.
+let suggestGen = 0;
+let suggestState = null;   // null | { loading, list, error }
+
+function resetSuggest() {
+  suggestGen++;
+  suggestState = null;
+  paintSuggest();
+}
+
+async function loadSuggestions() {
+  if (!current) return;
+  const gen = ++suggestGen;
+  suggestState = { loading: true, list: null, error: '' };
+  paintSuggest();
+  try {
+    const { suggestions } = await post('/api/suggest', {
+      history: history.slice(-12), scenario: current.scenario, topic: currentTopic(), level: level(),
+      textModel: settings.get().textModel, members: current.members,
+    });
+    if (gen !== suggestGen) return;
+    suggestState = { loading: false, list: suggestions, error: '' };
+  } catch (err) {
+    if (gen !== suggestGen) return;
+    suggestState = { loading: false, list: null, error: err.message };
+  }
+  paintSuggest();
+}
+
+function autoSuggest() {
+  if (current && settings.get().autoSuggest === true) loadSuggestions();
+}
+
+function suggestRow(sg) {
+  const row = el('div', 'phrase-row');
+  const use = el('button', 'phrase-use');
+  use.type = 'button';
+  use.append(el('b', '', sg.en), el('span', '', sg.pt));
+  if (sg.hint) use.appendChild(el('em', 'phrase-hint', sg.hint));
+  use.addEventListener('click', () => { putInInput(sg.en); closePhrases(); $('suggest-strip').hidden = true; });
+  const say = el('button', 'phrase-say');
+  say.type = 'button'; say.title = 'Ouvir'; say.setAttribute('aria-label', `Ouvir: ${sg.en}`);
+  say.innerHTML = icon('volume-2');
+  say.addEventListener('click', async () => { say.disabled = true; try { await speakText(sg.en, { voiceReady: cfg().voiceReady }); } finally { say.disabled = false; } });
+  row.append(use, say);
+  return row;
+}
+
+function renderNow(list) {
+  if (!suggestState) { loadSuggestions(); return; }
+  const rows = [];
+  if (suggestState.loading) rows.push(el('div', 'sheet-note', 'O tutor está lendo a conversa...'));
+  else if (suggestState.error) rows.push(el('div', 'sheet-note warn', suggestState.error));
+  else rows.push(...suggestState.list.map(suggestRow));
+  if (!suggestState.loading) {
+    const again = el('button', 'sheet-again', suggestState.error ? 'Tentar de novo' : 'Outras ideias');
+    again.type = 'button';
+    again.addEventListener('click', loadSuggestions);
+    rows.push(again);
+  }
+  list.replaceChildren(...rows);
+}
+
+// Atualiza a aba "Agora" (se aberta) e a faixa de sugestões automáticas.
+function paintSuggest() {
+  if (!$('phrases-sheet').hidden && phraseGroup === NOW_TAB.id && suggestState) renderNow($('phrases-list'));
+  const strip = $('suggest-strip');
+  const show = settings.get().autoSuggest === true && suggestState && suggestState.list && $('phrases-sheet').hidden;
+  strip.hidden = !show;
+  if (!show) return;
+  strip.replaceChildren(
+    el('span', 'strip-label', 'Você pode dizer:'),
+    ...suggestState.list.slice(0, 2).map((sg) => {
+      const b = el('button', 'strip-chip', sg.en);
+      b.type = 'button'; b.title = sg.pt;
+      b.addEventListener('click', () => { putInInput(sg.en); strip.hidden = true; });
+      return b;
+    }),
+  );
+}
+
+function applyStageVisibility() {
+  const hidden = settings.get().stageHidden === true;
+  $('stage').hidden = hidden;
+  $('stage-toggle').classList.toggle('off', hidden);
+  $('stage-toggle').setAttribute('aria-pressed', String(!hidden));
+}
+
 function putInInput(text) {
   const input = $('input');
   input.value = text;
@@ -650,8 +752,8 @@ function putInInput(text) {
   input.focus();
 }
 
-function openPhrases() { renderPhrases(); $('phrases-sheet').hidden = false; $('phrases-btn').classList.add('on'); }
-function closePhrases() { $('phrases-sheet').hidden = true; $('phrases-btn').classList.remove('on'); }
+function openPhrases() { $('suggest-strip').hidden = true; renderPhrases(); $('phrases-sheet').hidden = false; $('phrases-btn').classList.add('on'); }
+function closePhrases() { $('phrases-sheet').hidden = true; $('phrases-btn').classList.remove('on'); paintSuggest(); }
 
 function autosize() {
   const input = $('input');
@@ -672,6 +774,7 @@ export function initChat() {
   $('mic').addEventListener('click', onMicClick);
   $('phrases-btn').addEventListener('click', () => ($('phrases-sheet').hidden ? openPhrases() : closePhrases()));
   $('phrases-close').addEventListener('click', closePhrases);
+  $('stage-toggle').addEventListener('click', () => { settings.save({ stageHidden: settings.get().stageHidden !== true }); applyStageVisibility(); });
   $('contact-search').addEventListener('input', (e) => filterContacts(e.target.value));
   $('topic-input').addEventListener('input', (e) => settings.save({ topic: e.target.value }));
   document.querySelectorAll('#scenario-box [data-scenario]').forEach((b) => b.addEventListener('click', () => {

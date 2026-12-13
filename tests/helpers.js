@@ -31,7 +31,7 @@ async function freePort() {
 export async function startApp(env = {}) {
   const port = await freePort();
   const clean = { ...process.env };
-  for (const k of Object.keys(clean)) if (/^(GEMINI|DEEPGRAM|PEXELS|NUDGE|IMAGE_CACHE)/.test(k)) delete clean[k];
+  for (const k of Object.keys(clean)) if (/^(GEMINI|DEEPGRAM|PEXELS|NUDGE|IMAGE_CACHE|ACCESS_PASSWORD)/.test(k)) delete clean[k];
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
     env: { ...clean, PORT: String(port), GEMINI_API_KEY: 'test-key', ...env },
@@ -40,7 +40,7 @@ export async function startApp(env = {}) {
   const base = `http://127.0.0.1:${port}`;
   const started = Date.now();
   for (;;) {
-    try { if ((await fetch(`${base}/api/config`)).ok) break; } catch { /* ainda subindo */ }
+    try { if ((await fetch(`${base}/api/config`)).status > 0) break; } catch { /* ainda subindo */ }
     if (Date.now() - started > 5000) { child.kill(); throw new Error('o servidor de teste não subiu em 5 s'); }
     await new Promise((r) => setTimeout(r, 100));
   }

@@ -14,10 +14,15 @@ import { buildHomePrompt } from './lib/home.js';
 import { cleanHistory, buildSummaryPrompt, normalizeSummary } from './lib/summary.js';
 import { buildLessonPrompt, normalizeLesson } from './lib/lessons.js';
 import { randomBytes } from 'node:crypto';
+import { buildSuggestPrompt, normalizeSuggestions } from './lib/suggest.js';
+import { shiftWavPitch } from './lib/wav.js';
+import { isAuthorized } from './lib/auth.js';
 import { geminiKeyProblem, isBadGeminiKey, rejectedKeyMessage } from './lib/gemini-client.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
+// Senha de acesso opcional: no Render, crie a variável ACCESS_PASSWORD. Sem ela o app fica aberto (uso local).
+const ACCESS_PASSWORD = (process.env.ACCESS_PASSWORD || '').trim();
 const API_KEY = process.env.GEMINI_API_KEY;
 const isPlaceholder = (v) => !v || v.startsWith('cole_sua_chave');
 
@@ -54,18 +59,18 @@ const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
 
 // Personagens.
 //  voice: modelo de voz do Deepgram (Aura-2). O sotaque vem da própria voz.
-//  rate:  velocidade de reprodução no navegador. Acima de 1 a voz fica mais aguda e um pouco mais rápida
-//         (usado na Lily, para soar mais jovem: o Deepgram não tem voz de criança).
+//  pitch: quanto subir o tom da voz (1 = normal). O Deepgram não tem voz de criança; o servidor sobe o tom do
+//         áudio (lib/wav.js) e o navegador mantém o ritmo. Alex (15 anos) usa 1.1 (voz de adolescente, ainda um pouco grave); a Lily ficou com a voz natural (1).
 const CHARACTERS = {
-  emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', rate: 1, personality: 'Warm, organized mom in her 40s, asks about everyone\'s day.' },
-  mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', rate: 1, personality: 'Calm, friendly dad in his 40s, likes to give advice and jokes about work.' },
-  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', rate: 1.05, personality: 'Playful teenage son, 15, casual and funny, likes games.' },
-  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', rate: 1.18, personality: 'Cheerful 10-year-old daughter, curious, loves drawing and animals.' },
+  emma: { name: 'Emma', role: 'mãe', accent: 'americano', tag: 'EUA', voice: 'aura-2-thalia-en', pitch: 1, age: 42, job: 'Professora', likes: 'Organiza tudo e pergunta como foi o dia de cada um.', personality: 'Emma, 42, a school teacher. Warm, organized mom, asks about everyone\'s day.' },
+  mark: { name: 'Mark', role: 'pai', accent: 'britânico', tag: 'UK', voice: 'aura-2-draco-en', pitch: 1, age: 45, job: 'Engenheiro', likes: 'Calmo, dá conselhos e faz piadas sobre o trabalho.', personality: 'Mark, 45, an engineer. Calm, friendly dad, likes to give advice and jokes about work.' },
+  alex: { name: 'Alex', role: 'filho', accent: 'australiano', tag: 'AU', voice: 'aura-2-hyperion-en', pitch: 1.1, age: 15, job: 'Estudante', likes: 'Adora videogames e é brincalhão.', personality: 'Alex, 15, a high-school student. Playful teenage son, casual and funny, likes video games.' },
+  lily: { name: 'Lily', role: 'filha', accent: 'americano', tag: 'EUA', voice: 'aura-2-iris-en', pitch: 1, age: 10, job: 'Estudante', likes: 'Curiosa, ama desenhar e adora animais.', personality: 'Lily, 10, a fourth-grade student. Cheerful, curious daughter, loves drawing and animals.' },
 };
 // Voz do tutor (só áudio: ele não entra na conversa da família).
-const TUTOR_VOICE = { voice: 'aura-2-asteria-en', rate: 1 };
+const TUTOR_VOICE = { voice: 'aura-2-asteria-en', pitch: 1 };
 // Voz do narrador da consulta ("* Lily opens her mouth *"): diferente de todos os personagens e do tutor.
-const NARRATOR_VOICE = { voice: 'aura-2-orion-en', rate: 1 };
+const NARRATOR_VOICE = { voice: 'aura-2-orion-en', pitch: 1 };
 
 const ROLE_LABEL = { 'mãe': 'Mãe', pai: 'Pai', filho: 'Filho', filha: 'Filha' };
 
@@ -165,7 +170,7 @@ class VoiceError extends Error {
 
 // Devolve o áudio (WAV 24 kHz, mono) em base64.
 // mip_opt_out=true: pede ao Deepgram para NÃO usar os textos enviados para treinar os modelos deles.
-async function speakDeepgram(text, voice) {
+async function speakDeepgram(text, voice, pitch = 1) {
   const params = new URLSearchParams({ model: voice, encoding: 'linear16', container: 'wav', sample_rate: '24000', mip_opt_out: 'true' });
   const res = await fetch(`${DG_URL}/v1/speak?${params}`, {
     method: 'POST',
@@ -173,7 +178,7 @@ async function speakDeepgram(text, voice) {
     body: JSON.stringify({ text }),
   });
   if (!res.ok) throw new VoiceError(res.status, (await res.text()).slice(0, 200));
-  return Buffer.from(await res.arrayBuffer()).toString('base64');
+  return shiftWavPitch(Buffer.from(await res.arrayBuffer()), pitch).toString('base64');
 }
 
 // Transcreve o áudio da usuária (Nova-3). Devolve o texto e as palavras em que o Deepgram teve dúvida.
@@ -288,7 +293,7 @@ async function handleSpeak(req, res) {
   if (!DG_ON) {
     return sendJson(res, 503, { error: 'Falta a chave da voz. Coloque DEEPGRAM_API_KEY no arquivo .env e reinicie.' });
   }
-  const audio = await withRetry(() => speakDeepgram(clean, who.voice));
+  const audio = await withRetry(() => speakDeepgram(clean, who.voice, who.pitch));
   sendJson(res, 200, { audio });
 }
 
@@ -327,6 +332,20 @@ async function askJson(model, { system, contents }) {
     config: { systemInstruction: system, responseMimeType: 'application/json', thinkingConfig: LOW_THINKING },
   });
   try { return JSON.parse(response.text); } catch { return null; }
+}
+
+// POST /api/suggest: o tutor sugere 2 ou 3 frases que a Dra. pode dizer agora.
+async function handleSuggest(req, res) {
+  const { history, scenario, topic, level, textModel, members } = await readBody(req);
+  const messages = cleanHistory(history, Object.keys(CHARACTERS));
+  const family = Array.isArray(members) ? members.filter((m) => m in CHARACTERS) : [];
+  const chosen = pickModel(textModel, TEXT_MODELS, DEFAULT_TEXT_MODEL);
+  const prompt = buildSuggestPrompt({
+    history: messages, characters: CHARACTERS, members: family, scenario: scenario === 'clinic' ? 'clinic' : 'home',
+    topic: String(topic || ''), level: levelOrDefault(level),
+  });
+  const suggestions = await withModelFallback(chosen, TEXT_MODELS, async (m) => normalizeSuggestions(await askJson(m, prompt)));
+  sendJson(res, 200, { suggestions });
 }
 
 // POST /api/summary: 3 ou 4 expressões novas da conversa que acabou. As correções do tutor a tela já tem.
@@ -403,23 +422,28 @@ const MIME = {
 
 const server = http.createServer(async (req, res) => {
   try {
+    if (!isAuthorized(req.headers.authorization, ACCESS_PASSWORD)) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Say Ahh", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Digite a senha de acesso do Say Ahh.');
+    }
     if (req.method === 'POST' && req.url === '/api/line') return await handleLine(req, res);
     if (req.method === 'POST' && req.url === '/api/speak') return await handleSpeak(req, res);
     if (req.method === 'POST' && req.url === '/api/transcribe') return await handleTranscribe(req, res);
     if (req.method === 'POST' && req.url === '/api/tutor') return await handleTutor(req, res);
+    if (req.method === 'POST' && req.url === '/api/suggest') return await handleSuggest(req, res);
     if (req.method === 'POST' && req.url === '/api/summary') return await handleSummary(req, res);
     if (req.method === 'POST' && req.url === '/api/lesson') return await handleLesson(req, res);
     if (req.method === 'GET' && req.url.split('?')[0] === '/api/image') return await handleImage(req, res);
     if (req.method === 'GET' && req.url.startsWith('/img/')) return await handleImageFile(req, res);
     if (req.method === 'GET' && req.url === '/api/config') {
       const publicChars = Object.fromEntries(
-        Object.entries(CHARACTERS).map(([id, c]) => [id, { name: c.name, role: c.role, accent: c.accent, tag: c.tag, rate: c.rate }]),
+        Object.entries(CHARACTERS).map(([id, c]) => [id, { name: c.name, role: c.role, accent: c.accent, tag: c.tag, pitch: c.pitch, age: c.age, job: c.job, likes: c.likes }]),
       );
       const all = Object.values(PRESETS);
       return sendJson(res, 200, {
         characters: publicChars,
-        tutorRate: TUTOR_VOICE.rate,
-        narratorRate: NARRATOR_VOICE.rate,
+        tutorPitch: TUTOR_VOICE.pitch,
+        narratorPitch: NARRATOR_VOICE.pitch,
         families: all.filter((p) => p.kind === 'family'),
         people: all.filter((p) => p.kind === 'person'),
         textModels: TEXT_MODELS,
@@ -455,6 +479,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Say Ahh rodando em http://localhost:${PORT}`);
+  if (ACCESS_PASSWORD) console.log('Senha de acesso: ligada (ACCESS_PASSWORD).');
   console.log(DG_ON
     ? 'Voz: Deepgram.'
     : 'Voz desligada: coloque DEEPGRAM_API_KEY no .env (veja .env.example). O texto e o tutor já funcionam.');
